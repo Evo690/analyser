@@ -54,7 +54,7 @@ export function ReportPanel({ game, review, analysis, defaultColor, onSeek }: { 
         <div className="flex items-center justify-around gap-2">
           {([["w", review.w], ["b", review.b]] as const).map(([c, s]) => (
             <button key={c} onClick={() => setColor(c)} className={cn("flex cursor-pointer flex-col items-center gap-1.5 rounded-xl px-4 py-2 transition", color === c ? "bg-ink-700/70 ring-1 ring-engine/40" : "opacity-70 hover:opacity-100")}>
-              <Ring value={s.accuracy} color={c === "w" ? "#e8ebf2" : "#2dd4bf"} label="accuracy" />
+              <Ring value={s.accuracy} color={c === "w" ? "#899596" : "#3ecf8e"} label="accuracy" />
               <div className="text-xs font-semibold">{s.name}</div>
               <div className="mono text-[10px] text-ink-300">{s.rating} · ACPL {s.acpl.toFixed(0)}</div>
             </button>
@@ -130,7 +130,7 @@ export function ReportPanel({ game, review, analysis, defaultColor, onSeek }: { 
         <SectionTitle icon="chart" right={<Chip>{me.name}</Chip>}>Accuracy by phase</SectionTitle>
         <div className="space-y-2">
           {(["opening", "middlegame", "endgame"] as const).map((p) => (
-            <BarRow key={p} label={p[0].toUpperCase() + p.slice(1)} value={me.phase[p]?.acc ?? 0} color={me.phase[p] ? "#2dd4bf" : "#2c3243"} right={me.phase[p] ? me.phase[p]!.acc.toFixed(0) + "%" : "–"} />
+            <BarRow key={p} label={p[0].toUpperCase() + p.slice(1)} value={me.phase[p]?.acc ?? 0} color={me.phase[p] ? "#3ecf8e" : "#252d2e"} right={me.phase[p] ? me.phase[p]!.acc.toFixed(0) + "%" : "–"} />
           ))}
         </div>
       </div>
@@ -143,12 +143,12 @@ export function ReportPanel({ game, review, analysis, defaultColor, onSeek }: { 
           </SectionTitle>
           <div className="grid grid-cols-2 gap-2">
             <Stat label="Matches human top-1" value={(me.maia.top1 * 100).toFixed(0) + "%"} sub="moves Maia ranked first" color="#a78bfa" />
-            <Stat label="Matches engine" value={(me.maia.engineMatch * 100).toFixed(0) + "%"} sub="moves = Stockfish #1" color="#2dd4bf" />
+            <Stat label="Matches engine" value={(me.maia.engineMatch * 100).toFixed(0) + "%"} sub="moves = Stockfish #1" color="#3ecf8e" />
             <Stat label="Expected loss / move" value={me.maia.expectedLoss.toFixed(1) + "%"} sub={`for a ${me.rating}-rated player`} />
             <Stat label="Your loss / move" value={me.avgLoss.toFixed(1) + "%"} sub={me.avgLoss < me.maia.expectedLoss ? "better than expected" : "worse than expected"} color={me.avgLoss < me.maia.expectedLoss ? "#4ade80" : "#fb923c"} />
             <Stat label="Natural errors" value={String(me.maia.natural)} sub="common at your level" />
             <Stat label="Out-of-character" value={String(me.maia.lapse)} sub="rare lapses" />
-            <Stat label="Hard finds" value={String(me.maia.rareFinds)} sub="engine-best, <10% human" color="#2dd4bf" />
+            <Stat label="Hard finds" value={String(me.maia.rareFinds)} sub="engine-best, <10% human" color="#3ecf8e" />
             <Stat label="Traps set" value={String(me.maia.trapsSet)} sub="≥30% of humans err next" color="#a78bfa" />
           </div>
           {me.maia.fit && (
