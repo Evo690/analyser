@@ -6,6 +6,7 @@ import { collect } from "@/lib/insights";
 import { ENGINE_SPECS } from "@/lib/stockfish";
 import { cn } from "@/utils/cn";
 import { Button, Chip, Icon, ProgressBar, Spinner, fmtDate } from "./ui";
+import { RecentTools } from "./RecentTools";
 
 function useAccuracyOf(meta: GameMeta) {
   const { analyses, username } = useApp();
@@ -27,7 +28,7 @@ function GameRow({ g, selected, onToggle }: { g: GameMeta; selected: boolean; on
   const done = !!analyses[g.id];
   const resColor = res === "win" ? "#4ade80" : res === "loss" ? "#f43f5e" : "#94a3b8";
   return (
-    <div className="group flex items-center gap-3 rounded-xl border border-transparent bg-ink-800/50 px-3 py-2.5 transition hover:border-ink-400/40 hover:bg-ink-700/50">
+    <div className="group flex items-center gap-3 rounded-xl border border-ink-500/30 bg-ink-850/65 px-3.5 py-3 transition-colors hover:border-ink-400/60 hover:bg-ink-800 sm:px-4">
       <input type="checkbox" checked={selected} onChange={onToggle} className="h-4 w-4 shrink-0 cursor-pointer accent-teal-400" />
       <button onClick={() => selectGame(g.id)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold" style={{ background: resColor + "22", color: resColor }}>
@@ -92,15 +93,15 @@ export function GamesView() {
   const pending = (ids: string[]) => ids.filter((id) => analyses[id]?.sig !== sig);
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-6">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-7">
       {profile && (
-        <div className="card mb-5 flex flex-wrap items-center gap-4 p-4">
+        <div className="card mb-6 flex flex-wrap items-center gap-5 p-5">
           {profile.avatar ? <img src={profile.avatar} alt="" className="h-16 w-16 rounded-xl object-cover ring-1 ring-ink-400/40" /> : <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-ink-600 text-2xl font-bold">{profile.username[0]?.toUpperCase()}</div>}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               {profile.title && <Chip color="#fbbf24">{profile.title}</Chip>}
               <h2 className="truncate text-xl font-bold">{profile.username}</h2>
-              <a href={profile.url} target="_blank" rel="noreferrer" className="text-ink-300 hover:text-white">
+              <a href={profile.url} target="_blank" rel="noreferrer" className="text-ink-300 hover:text-ink-50">
                 <Icon name="external" size={14} />
               </a>
             </div>
@@ -120,8 +121,10 @@ export function GamesView() {
         </div>
       )}
 
+      <RecentTools />
+
       {/* analysis control strip */}
-      <div className="card mb-4 p-4">
+      <div className="card mb-5 p-5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold">Batch analysis</div>
@@ -180,7 +183,7 @@ export function GamesView() {
       </div>
 
       {/* filters */}
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+      <div className="card mb-4 flex flex-wrap items-center gap-2.5 p-4 text-xs">
         {TC.map((t) => (
           <button
             key={t}
@@ -192,35 +195,35 @@ export function GamesView() {
                 return n;
               })
             }
-            className={cn("cursor-pointer rounded-full border px-3 py-1 capitalize transition", tcs.has(t) ? "border-engine/60 bg-engine/15 text-engine" : "border-ink-400/30 text-ink-200 hover:text-white")}
+            className={cn("cursor-pointer rounded-full border px-3 py-1 capitalize transition", tcs.has(t) ? "border-engine/60 bg-engine/15 text-engine" : "border-ink-400/30 text-ink-200 hover:text-ink-50")}
           >
             {t}
           </button>
         ))}
         <span className="mx-1 h-4 w-px bg-ink-500/50" />
         {(["all", "w", "b"] as const).map((c) => (
-          <button key={c} onClick={() => setColorF(c)} className={cn("cursor-pointer rounded-full border px-3 py-1 transition", colorF === c ? "border-human/60 bg-human/15 text-human" : "border-ink-400/30 text-ink-200 hover:text-white")}>
+          <button key={c} onClick={() => setColorF(c)} className={cn("cursor-pointer rounded-full border px-3 py-1 transition", colorF === c ? "border-human/60 bg-human/15 text-human" : "border-ink-400/30 text-ink-200 hover:text-ink-50")}>
             {c === "all" ? "Any colour" : c === "w" ? "White" : "Black"}
           </button>
         ))}
         <span className="mx-1 h-4 w-px bg-ink-500/50" />
         {(["all", "win", "loss", "draw"] as const).map((c) => (
-          <button key={c} onClick={() => setResF(c)} className={cn("cursor-pointer rounded-full border px-3 py-1 capitalize transition", resF === c ? "border-played/60 bg-played/15 text-played" : "border-ink-400/30 text-ink-200 hover:text-white")}>
+          <button key={c} onClick={() => setResF(c)} className={cn("cursor-pointer rounded-full border px-3 py-1 capitalize transition", resF === c ? "border-played/60 bg-played/15 text-played" : "border-ink-400/30 text-ink-200 hover:text-ink-50")}>
             {c === "all" ? "Any result" : c}
           </button>
         ))}
         <span className="flex-1" />
-        <button className="cursor-pointer text-ink-300 hover:text-white" onClick={() => setSel(new Set(list.map((g) => g.id)))}>
+        <button className="cursor-pointer text-ink-300 hover:text-ink-50" onClick={() => setSel(new Set(list.map((g) => g.id)))}>
           Select all ({list.length})
         </button>
         {sel.size > 0 && (
-          <button className="cursor-pointer text-ink-300 hover:text-white" onClick={() => setSel(new Set())}>
+          <button className="cursor-pointer text-ink-300 hover:text-ink-50" onClick={() => setSel(new Set())}>
             Clear
           </button>
         )}
       </div>
 
-      <div className="space-y-1.5">
+      <div className="space-y-2.5">
         {list.map((g) => (
           <GameRow key={g.id} g={g} selected={sel.has(g.id)} onToggle={() => toggle(g.id)} />
         ))}

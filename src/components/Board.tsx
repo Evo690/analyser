@@ -185,8 +185,8 @@ function BoardImpl({ fen, flipped = false, lastMove, arrows = [], interactive = 
           {isSel && <div className="absolute inset-0 bg-emerald-300/40" />}
           {checkSq === sq && <div className="absolute inset-0" style={{ background: "radial-gradient(circle, rgba(244,63,94,.85) 0%, rgba(244,63,94,0) 70%)" }} />}
           {target && (occupied ? <div className="absolute inset-0 rounded-full border-[5px] border-black/25" /> : <div className="absolute left-1/2 top-1/2 h-[28%] w-[28%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/25" />)}
-          {x === 0 && <span className={`absolute left-[3px] top-[1px] text-[10px] font-semibold leading-none ${light ? "text-[#63708c]" : "text-[#a7b1c8]"}`}>{r + 1}</span>}
-          {y === 7 && <span className={`absolute right-[3px] bottom-[2px] text-[10px] font-semibold leading-none ${light ? "text-[#63708c]" : "text-[#a7b1c8]"}`}>{"abcdefgh"[f]}</span>}
+          {x === 0 && <span className={`absolute left-[3px] top-[1px] text-[10px] font-semibold leading-none ${light ? "text-[#8b5e3c]" : "text-[#f8f1e8]"}`}>{r + 1}</span>}
+          {y === 7 && <span className={`absolute right-[3px] bottom-[2px] text-[10px] font-semibold leading-none ${light ? "text-[#8b5e3c]" : "text-[#f8f1e8]"}`}>{"abcdefgh"[f]}</span>}
         </div>,
       );
     }
@@ -212,7 +212,7 @@ function BoardImpl({ fen, flipped = false, lastMove, arrows = [], interactive = 
   return (
     <div
       ref={ref}
-      className="relative aspect-square w-full select-none overflow-hidden rounded-lg shadow-[0_20px_60px_-20px_rgba(0,0,0,0.8)] ring-1 ring-black/40 touch-none"
+      className="relative aspect-square w-full select-none overflow-hidden rounded-lg shadow-[0_12px_36px_-18px_rgba(0,0,0,0.35)] ring-1 ring-black/15 touch-none"
       onPointerDown={onDown}
       onPointerMove={onMovePtr}
       onPointerUp={onUp}

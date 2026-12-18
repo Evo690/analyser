@@ -1,7 +1,7 @@
 import { Chess } from "chess.js";
 import { parseTimeControl, type ParsedGame } from "./games";
 import { type EngineLine, type UciEngine, scoreToWp } from "./stockfish";
-import { maia, type MaiaMove } from "./maia";
+import { maia, type MaiaModelId, type MaiaMove } from "./maia";
 
 /* ───────────────────────────── types ───────────────────────────── */
 
@@ -21,6 +21,7 @@ export interface Preset {
 }
 
 export const PRESETS: Preset[] = [
+  { id: "estimate", label: "Fast estimate", desc: "Depth 12 · 2 lines · engine-only, balanced for recent-game scans", depth: 12, maxMs: 280, multipv: 2, fingerprint: false, trapScan: false },
   { id: "quick", label: "Quick scan", desc: "Depth 12 · 2 lines · human model at your rating", depth: 12, maxMs: 600, multipv: 2, fingerprint: false, trapScan: false },
   { id: "standard", label: "Standard", desc: "Depth 16 · 3 lines · rating fingerprint", depth: 16, maxMs: 1800, multipv: 3, fingerprint: true, trapScan: false },
   { id: "deep", label: "Deep", desc: "Depth 20 · 5 lines · fingerprint + human-trap scan", depth: 20, maxMs: 5500, multipv: 5, fingerprint: true, trapScan: true },
@@ -30,6 +31,7 @@ export interface AnalysisSettings {
   engineId: string;
   presetId: string;
   maia: boolean;
+  maiaModelId: MaiaModelId;
 }
 
 export const FP_ELOS = [1000, 1300, 1600, 1900, 2200, 2500];
@@ -309,7 +311,7 @@ export async function analyzeGame(
       const oppoElo = mv.color === "w" ? game.meta.black.rating : game.meta.white.rating;
       const levels = [selfElo, ...(preset.fingerprint ? FP_ELOS : [])];
       try {
-        const preds = await maia.predict(fen, levels, oppoElo);
+        const preds = await maia.predict(fen, levels, oppoElo, game.fens.slice(0, i + 1), settings.maiaModelId);
         const main = preds[0];
         pos.maia = {
           elo: main.elo,
@@ -355,7 +357,7 @@ export async function analyzeGame(
 }
 
 export function analysisSig(s: AnalysisSettings) {
-  return `${s.engineId}|${s.presetId}|${s.maia ? "m" : "-"}`;
+  return `${s.engineId}|${s.presetId}|${s.maia ? `m:${s.maiaModelId}` : "-"}`;
 }
 
 /* ───────────────────────────── review builder ───────────────────────────── */

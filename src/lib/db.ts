@@ -1,4 +1,4 @@
-// Tiny IndexedDB wrapper: stores finished analyses so reviews open instantly next time.
+// IndexedDB storage for cached game reviews and user-saved study positions.
 import type { GameAnalysis } from "./analysis";
 import type { GameMeta } from "./games";
 
@@ -9,18 +9,35 @@ export interface StoredAnalysis {
   analysis: GameAnalysis;
 }
 
+export interface StudyEntry {
+  id: string;
+  username: string;
+  title: string;
+  fen: string;
+  createdAt: number;
+  gameId?: string;
+  ply?: number;
+  meta?: GameMeta;
+}
+
 const DB_NAME = "prism-chess";
-const STORE = "analyses";
+const ANALYSES = "analyses";
+const STUDIES = "studies";
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") return reject(new Error("IndexedDB unavailable"));
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(STORE)) {
-        const s = db.createObjectStore(STORE, { keyPath: "id" });
-        s.createIndex("username", "username");
+      if (!db.objectStoreNames.contains(ANALYSES)) {
+        const store = db.createObjectStore(ANALYSES, { keyPath: "id" });
+        store.createIndex("username", "username");
+      }
+      if (!db.objectStoreNames.contains(STUDIES)) {
+        const store = db.createObjectStore(STUDIES, { keyPath: "id" });
+        store.createIndex("username", "username");
+        store.createIndex("createdAt", "createdAt");
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -32,8 +49,8 @@ export async function saveAnalysis(rec: StoredAnalysis): Promise<void> {
   try {
     const db = await open();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(rec);
+      const tx = db.transaction(ANALYSES, "readwrite");
+      tx.objectStore(ANALYSES).put({ ...rec, username: rec.username.toLowerCase() });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -47,8 +64,8 @@ export async function loadAnalyses(username: string): Promise<StoredAnalysis[]> 
   try {
     const db = await open();
     const res = await new Promise<StoredAnalysis[]>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readonly");
-      const req = tx.objectStore(STORE).index("username").getAll(username.toLowerCase());
+      const tx = db.transaction(ANALYSES, "readonly");
+      const req = tx.objectStore(ANALYSES).index("username").getAll(username.toLowerCase());
       req.onsuccess = () => resolve(req.result as StoredAnalysis[]);
       req.onerror = () => reject(req.error);
     });
@@ -59,18 +76,89 @@ export async function loadAnalyses(username: string): Promise<StoredAnalysis[]> 
   }
 }
 
-export async function deleteAnalyses(username: string): Promise<void> {
+export async function loadAllAnalyses(): Promise<StoredAnalysis[]> {
   try {
-    const recs = await loadAnalyses(username);
+    const db = await open();
+    const res = await new Promise<StoredAnalysis[]>((resolve, reject) => {
+      const req = db.transaction(ANALYSES, "readonly").objectStore(ANALYSES).getAll();
+      req.onsuccess = () => resolve(req.result as StoredAnalysis[]);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return res.sort((a, b) => b.analysis.createdAt - a.analysis.createdAt);
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteAnalysis(id: string): Promise<void> {
+  try {
     const db = await open();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      recs.forEach((r) => tx.objectStore(STORE).delete(r.id));
+      const tx = db.transaction(ANALYSES, "readwrite");
+      tx.objectStore(ANALYSES).delete(id);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
     db.close();
+  } catch (e) {
+    console.warn("Could not delete analysis", e);
+  }
+}
+
+export async function deleteAnalyses(username: string): Promise<void> {
+  const recs = await loadAnalyses(username);
+  try {
+    const db = await open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(ANALYSES, "readwrite");
+      recs.forEach((r) => tx.objectStore(ANALYSES).delete(r.id));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (e) {
+    console.warn("Could not clear analyses", e);
+  }
+}
+
+export async function saveStudy(study: StudyEntry): Promise<void> {
+  const db = await open();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STUDIES, "readwrite");
+    tx.objectStore(STUDIES).put({ ...study, username: study.username.toLowerCase() });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+export async function loadStudies(): Promise<StudyEntry[]> {
+  try {
+    const db = await open();
+    const res = await new Promise<StudyEntry[]>((resolve, reject) => {
+      const req = db.transaction(STUDIES, "readonly").objectStore(STUDIES).getAll();
+      req.onsuccess = () => resolve(req.result as StudyEntry[]);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return res.sort((a, b) => b.createdAt - a.createdAt);
   } catch {
-    /* ignore */
+    return [];
+  }
+}
+
+export async function deleteStudy(id: string): Promise<void> {
+  try {
+    const db = await open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STUDIES, "readwrite");
+      tx.objectStore(STUDIES).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (e) {
+    console.warn("Could not delete study", e);
   }
 }

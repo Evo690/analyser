@@ -7,13 +7,14 @@ import { GamesView } from "@/components/GamesView";
 import { ReviewView } from "@/components/ReviewView";
 import { ProfileView } from "@/components/ProfileView";
 import { ModelSettings } from "@/components/ModelSettings";
+import { LibraryView } from "@/components/LibraryView";
 import { Icon, Spinner } from "@/components/ui";
 
 function Logo() {
   return (
     <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
-      <path d="M16 3 29 26H3z" stroke="#2dd4bf" strokeWidth="2.4" strokeLinejoin="round" />
-      <path d="M16 3v23M16 14 29 26" stroke="#a78bfa" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M16 3 29 26H3z" stroke="#3ecf8e" strokeWidth="2.4" strokeLinejoin="round" />
+      <path d="M16 3v23M16 14 29 26" stroke="#7c3aed" strokeWidth="2" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -27,39 +28,43 @@ export default function App() {
   const [q, setQ] = useState("");
 
   useEffect(() => {
-    // restore Maia silently if its weights are already cached in this browser
-    maia.isCached().then((c) => {
-      if (c) maia.load().catch(() => undefined);
+    // Restore the selected Maia model only if its weights are already cached.
+    const modelId = settings.maiaModelId;
+    maia.isCached(modelId).then((cached) => {
+      if (cached) maia.load(modelId).catch(() => undefined);
     });
-  }, []);
+  }, [settings.maiaModelId]);
 
   const es = engineStates[settings.engineId];
   const engState = es?.state ?? "idle";
+  const maiaUiState = maia.statusModelId === settings.maiaModelId ? maiaStatus : "idle";
   const nav: { id: View; label: string; icon: string; show: boolean }[] = [
     { id: "games", label: "Games", icon: "list", show: !!username },
     { id: "review", label: "Review", icon: "target", show: !!selectedId },
     { id: "profile", label: "Profile", icon: "chart", show: !!username },
+    { id: "library", label: "Library", icon: "book", show: true },
     { id: "lab", label: "Lab", icon: "flask", show: true },
   ];
 
   return (
     <div className="flex min-h-full flex-col overflow-x-hidden">
-      <header className="sticky top-0 z-40 border-b border-ink-500/30 bg-ink-900/80 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1500px] items-center gap-3 px-3 sm:px-5">
-          <button onClick={() => setView(username ? "games" : "home")} className="flex cursor-pointer items-center gap-2.5">
+      <header className="sticky top-0 z-40 border-b border-ink-600/70 bg-ink-900/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-4 px-4 sm:px-7">
+          <button onClick={() => setView(username ? "games" : "home")} className="flex shrink-0 cursor-pointer items-center gap-2.5 rounded-lg pr-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-engine">
             <Logo />
-            <span className="hidden text-[17px] font-extrabold tracking-tight sm:inline">Prism</span>
+            <span className="text-[17px] font-extrabold tracking-tight">Prism</span>
           </button>
-          <nav className="flex items-center gap-0.5 sm:ml-2">
+          <nav aria-label="Main navigation" className="flex h-full items-center gap-1 border-l border-ink-500/40 pl-3 sm:pl-5">
             {nav
               .filter((n) => n.show)
               .map((n) => (
                 <button
                   key={n.id}
                   onClick={() => setView(n.id)}
-                  className={cn("flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition sm:px-3", view === n.id ? "bg-ink-600 text-white" : "text-ink-200 hover:bg-ink-700 hover:text-white")}
+                  aria-current={view === n.id ? "page" : undefined}
+                  className={cn("relative flex h-full cursor-pointer items-center gap-2 px-2.5 text-[13px] font-medium transition-colors sm:px-4", view === n.id ? "text-ink-50" : "text-ink-300 hover:text-ink-50", view === n.id && "after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-engine sm:after:inset-x-4")}
                 >
-                  <Icon name={n.icon} size={14} />
+                  <Icon name={n.icon} size={15} />
                   <span className="hidden sm:inline">{n.label}</span>
                 </button>
               ))}
@@ -87,10 +92,10 @@ export default function App() {
               <Spinner size={12} /> {Math.min(queue.index + 1, queue.ids.length)}/{queue.ids.length}
             </span>
           )}
-          <button onClick={() => setSettingsOpen(true)} className="flex shrink-0 cursor-pointer items-center gap-2.5 rounded-lg border border-ink-500/40 bg-ink-800 px-2.5 py-1.5 text-xs text-ink-100 hover:border-ink-400 sm:gap-3 sm:px-3">
-            <span className="flex items-center gap-1.5"><StatusDot state={engState} /> SF</span>
+          <button onClick={() => setSettingsOpen(true)} aria-label="Engine settings" title="Engine settings" className="flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-ink-500/50 bg-ink-850 px-2.5 py-2 text-xs text-ink-100 transition hover:border-ink-300/70 hover:bg-ink-800 sm:gap-3 sm:px-3.5">
+            <span className="flex items-center gap-1.5"><StatusDot state={engState} /> <span className="hidden md:inline">SF</span></span>
             <span className="flex items-center gap-1.5">
-              <StatusDot state={maiaStatus === "ready" ? "ready" : maiaStatus === "error" ? "error" : maiaStatus === "idle" ? "idle" : "loading"} /> Maia
+              <StatusDot state={maia.loadedModelId === settings.maiaModelId && maiaUiState === "ready" ? "ready" : maiaUiState === "error" ? "error" : maiaUiState === "idle" ? "idle" : "loading"} /> <span className="hidden md:inline">Maia</span>
             </span>
             <Icon name="sliders" size={14} className="text-ink-300" />
           </button>
@@ -102,11 +107,12 @@ export default function App() {
         {view === "games" && (username ? <GamesView /> : <Home />)}
         {view === "review" && (selectedId ? <ReviewView key={selectedId} /> : <GamesView />)}
         {view === "profile" && <ProfileView key={Object.keys(analyses).length} />}
+        {view === "library" && <LibraryView />}
         {view === "lab" && <ReviewView lab key="lab" />}
       </main>
 
-      <footer className="border-t border-ink-600/40 py-5 text-center text-[11px] text-ink-300">
-        Stockfish (GPL-3.0) · Maia-3 by CSSLab, Univ. of Toronto · ONNX Runtime Web · chess.js · cburnett pieces · Not affiliated with chess.com
+      <footer className="mt-10 border-t border-ink-600/40 px-4 py-5 text-center text-[11px] leading-relaxed text-ink-400">
+        Stockfish (GPL-3.0) · Maia-3 by CSSLab (AGPL-3.0) · 5M ONNX conversion by Chess League Masters · ONNX Runtime Web · chess.js · Not affiliated with chess.com
       </footer>
       <ModelSettings />
     </div>

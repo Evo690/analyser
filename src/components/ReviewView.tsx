@@ -4,7 +4,7 @@ import { useApp } from "@/lib/store";
 import { parseGame, prettyTermination, userColor, type GameMeta, type ParsedGame } from "@/lib/games";
 import { buildReview, fmtEval, posEvalWhite, pvToSan, sanFromUci, type MoveReview, type PositionEval, type Review } from "@/lib/analysis";
 import { ENGINE_SPECS, type EngineLine } from "@/lib/stockfish";
-import { maia, type MaiaPrediction } from "@/lib/maia";
+import { maia, type MaiaModelId, type MaiaPrediction } from "@/lib/maia";
 import { cn } from "@/utils/cn";
 import { Board, type Arrow } from "./Board";
 import { EvalGraph } from "./charts";
@@ -82,21 +82,22 @@ function useLiveEngine(fen: string, enabled: boolean, multipv: number) {
   return state.fen === fen ? state : { fen, lines: [] as EngineLine[], depth: 0, nps: 0, done: false };
 }
 
-function useHuman(fen: string, selfElo: number, oppoElo: number, enabled: boolean) {
+function useHuman(fen: string, selfElo: number, oppoElo: number, enabled: boolean, historyFens: string[], modelId: MaiaModelId) {
   const status = useApp((s) => s.maiaStatus);
   const [res, setRes] = useState<{ key: string; preds: MaiaPrediction[] } | null>(null);
-  const key = `${fen}|${selfElo}|${oppoElo}`;
+  const historyKey = historyFens.map((f) => f.split(" ").slice(0, 4).join(" ")).join(";");
+  const key = `${modelId}|${fen}|${selfElo}|${oppoElo}|${historyKey}`;
   useEffect(() => {
-    if (!enabled || status !== "ready") return;
+    if (!enabled || status !== "ready" || maia.loadedModelId !== modelId) return;
     let c = false;
     maia
-      .predict(fen, [selfElo, ...SPREAD], oppoElo)
+      .predict(fen, [selfElo, ...SPREAD], oppoElo, historyFens, modelId)
       .then((preds) => !c && setRes({ key, preds }))
       .catch(() => undefined);
     return () => {
       c = true;
     };
-  }, [fen, selfElo, oppoElo, enabled, status, key]);
+  }, [fen, selfElo, oppoElo, enabled, status, modelId, historyKey, key]);
   return res?.key === key ? res.preds : null;
 }
 
@@ -110,7 +111,7 @@ function EvalBar({ wp, label, flipped }: { wp: number; label: string; flipped: b
   return (
     <div className="relative w-7 shrink-0 overflow-hidden rounded-md bg-ink-950 ring-1 ring-black/50">
       <div className={cn("absolute inset-x-0 bg-gradient-to-b from-slate-100 to-slate-300 transition-all duration-500", whiteOnBottom ? "bottom-0" : "top-0")} style={{ height: `${wp}%` }} />
-      <span className={cn("mono absolute inset-x-0 text-center text-[9px] font-bold tracking-tighter", atBottom ? "bottom-1" : "top-1", whiteLeads ? "text-ink-900" : "text-ink-100")}>
+      <span className={cn("mono absolute inset-x-0 text-center text-[9px] font-bold tracking-tighter", atBottom ? "bottom-1" : "top-1", whiteLeads ? "text-ink-950" : "text-white")}>
         {label}
       </span>
     </div>
@@ -234,7 +235,7 @@ function PvText({ fen, line, onPlay }: { fen: string; line: EngineLine; onPlay: 
 function LinesPanel({ fen, lines, source, depth, nps, running, onPlay }: { fen: string; lines: EngineLine[]; source: string; depth: number; nps: number; running: boolean; onPlay: (u: string[], k: number) => void }) {
   const stm = fen.split(" ")[1] === "b" ? -1 : 1;
   return (
-    <div className="card p-3">
+    <div className="card p-4">
       <SectionTitle
         icon="cpu"
         right={
@@ -261,7 +262,7 @@ function LinesPanel({ fen, lines, source, depth, nps, running, onPlay }: { fen: 
             const val = mate !== null ? mate : cp ?? 0;
             return (
               <div key={i} className="flex items-center gap-2 rounded-md bg-ink-850/70 px-2 py-1">
-                <span className={cn("mono w-14 shrink-0 rounded px-1.5 py-0.5 text-center text-xs font-semibold", val >= 0 ? "bg-slate-100 text-ink-900" : "bg-ink-950 text-ink-50 ring-1 ring-ink-500")}>{fmtEval(cp, mate)}</span>
+                <span className={cn("mono w-14 shrink-0 rounded px-1.5 py-0.5 text-center text-xs font-semibold", val >= 0 ? "bg-slate-100 text-ink-950" : "bg-ink-950 text-white ring-1 ring-ink-500")}>{fmtEval(cp, mate)}</span>
                 <PvText fen={fen} line={l} onPlay={onPlay} />
               </div>
             );
@@ -328,7 +329,7 @@ function HumanLens({
   }
   if (!preds) {
     return (
-      <div className="card p-3">
+      <div className="card p-4">
         <SectionTitle icon="user">
           <span className="text-human">Human lens</span>
         </SectionTitle>
@@ -351,7 +352,7 @@ function HumanLens({
   };
   const humanWhite = stm === 1 ? main.winStm : 100 - main.winStm;
   return (
-    <div className="card p-3">
+    <div className="card p-4">
       <SectionTitle
         icon="user"
         right={
@@ -446,9 +447,8 @@ function MoveList({ game, review, ply, onSelect }: { game: ParsedGame; review: R
 /* ───────────────────── main view ───────────────────── */
 
 export function ReviewView({ lab }: { lab?: boolean }) {
-  const { selectedId, metaById, analyses, username, settings, queue, analyze, cancelQueue, maiaStatus, maiaProgress, loadMaia, initialPly, selectGame, addPgn, setSettingsOpen, engineStates } = useApp();
+  const { selectedId, metaById, analyses, username, settings, queue, analyze, cancelQueue, maiaStatus, maiaProgress, loadMaia, initialPly, selectGame, addPgn, addStudy, labFen, setLabFen, setSettingsOpen, engineStates } = useApp();
   const meta = !lab && selectedId ? metaById[selectedId] : null;
-  const [labFen, setLabFen] = useState(START);
   const [importText, setImportText] = useState("");
   const [importErr, setImportErr] = useState("");
 
@@ -463,6 +463,7 @@ export function ReviewView({ lab }: { lab?: boolean }) {
   const [liveOn, setLiveOn] = useState(false);
   const [arrowOpts, setArrowOpts] = useState({ engine: true, human: true, better: true });
   const [labElo, setLabElo] = useState(1500);
+  const [studySaved, setStudySaved] = useState(false);
 
   const myColor = meta ? userColor(meta, username) : null;
   useEffect(() => {
@@ -481,6 +482,7 @@ export function ReviewView({ lab }: { lab?: boolean }) {
 
   const n = game?.moves.length ?? 0;
   const curFen = branch ? branch.fens[branch.idx - 1] : (game?.fens[ply] ?? START);
+  useEffect(() => { setStudySaved(false); }, [curFen]);
   const stored: PositionEval | null = !branch && analysis ? (analysis.positions[ply] ?? null) : null;
   const batchBusy = queue.running;
   const liveActive = !batchBusy && (lab || !!branch || liveOn || !stored);
@@ -494,7 +496,8 @@ export function ReviewView({ lab }: { lab?: boolean }) {
   const stm = curFen.split(" ")[1] === "b" ? "b" : "w";
   const selfElo = lab ? labElo : stm === "w" ? (game?.meta.white.rating ?? 1500) : (game?.meta.black.rating ?? 1500);
   const oppoElo = lab ? labElo : stm === "w" ? (game?.meta.black.rating ?? 1500) : (game?.meta.white.rating ?? 1500);
-  const preds = useHuman(curFen, selfElo, oppoElo, true);
+  const humanHistory = branch ? [...(game?.fens.slice(0, branch.fromPly + 1) ?? []), ...branch.fens.slice(0, branch.idx)] : (game?.fens.slice(0, ply + 1) ?? [curFen]);
+  const preds = useHuman(curFen, selfElo, oppoElo, true, humanHistory, settings.maiaModelId);
 
   // evaluation shown on the bar
   const evalNow = useMemo(() => {
@@ -633,7 +636,7 @@ export function ReviewView({ lab }: { lab?: boolean }) {
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-[1500px] gap-5 px-3 py-4 sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(400px,470px)]">
+    <div className="mx-auto grid w-full max-w-[1440px] gap-6 px-4 py-6 sm:px-7 lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)]">
       {/* ─────────── left: board ─────────── */}
       <div className="mx-auto w-full max-w-[min(100%,calc(100vh-250px))] min-w-0 lg:max-w-[min(100%,calc(100vh-240px))]">
         <div className="mb-2">
@@ -659,6 +662,26 @@ export function ReviewView({ lab }: { lab?: boolean }) {
           </div>
           <Button variant="soft" onClick={() => setFlipped((f) => !f)} title="Flip board (F)">
             <Icon name="flip" /> Flip
+          </Button>
+          <Button
+            variant={studySaved ? "soft" : "ghost"}
+            onClick={() => {
+              const move = ply > 0 ? game.moves[ply - 1] : null;
+              const moveLabel = move ? `${Math.ceil(ply / 2)}${ply % 2 === 1 ? "." : "…"} ${move.san}` : "Starting position";
+              void addStudy({
+                id: crypto.randomUUID(),
+                username: username || "local",
+                title: lab ? `Analysis lab · ${moveLabel}` : `${meta!.white.username} vs ${meta!.black.username} · ${moveLabel}`,
+                fen: curFen,
+                createdAt: Date.now(),
+                gameId: !lab && !branch ? meta?.id : undefined,
+                ply: !lab && !branch ? ply : undefined,
+                meta: !lab && !branch ? meta ?? undefined : undefined,
+              }).then(() => setStudySaved(true)).catch(() => setStudySaved(false));
+            }}
+            title="Save this position to your on-device study library"
+          >
+            <Icon name={studySaved ? "check" : "book"} size={14} /> {studySaved ? "Saved" : "Save position"}
           </Button>
           {!lab && (
             <Button variant={liveOn ? "primary" : "soft"} onClick={() => setLiveOn((v) => !v)} title="Run a live deep search on this position" disabled={batchBusy}>
@@ -702,7 +725,7 @@ export function ReviewView({ lab }: { lab?: boolean }) {
               </>
             )}
             {meta.url && (
-              <a href={meta.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-ink-200 hover:text-white">
+              <a href={meta.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-ink-200 hover:text-ink-50">
                 chess.com <Icon name="external" size={11} />
               </a>
             )}
@@ -711,9 +734,9 @@ export function ReviewView({ lab }: { lab?: boolean }) {
       </div>
 
       {/* ─────────── right: panels ─────────── */}
-      <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-4">
         {lab && (
-          <div className="card p-3">
+          <div className="card p-4">
             <SectionTitle icon="paste">Import</SectionTitle>
             <div className="flex gap-2">
               <input
@@ -731,7 +754,7 @@ export function ReviewView({ lab }: { lab?: boolean }) {
         )}
 
         {meta && (
-          <div className="card p-3">
+          <div className="card p-4">
             {analysis && review ? (
               <div className="flex items-center gap-3 text-xs text-ink-200">
                 <Icon name="check" className="text-good" />
@@ -775,7 +798,7 @@ export function ReviewView({ lab }: { lab?: boolean }) {
         )}
 
         {review && (
-          <div className="card p-3">
+          <div className="card p-4">
             <div className="mb-2 flex items-center justify-between text-[11px] text-ink-300">
               <span className="font-semibold uppercase tracking-[0.14em] text-ink-200">Win chance</span>
               <span className="flex items-center gap-3">

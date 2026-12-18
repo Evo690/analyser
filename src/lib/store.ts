@@ -1,11 +1,11 @@
 import { create } from "zustand";
 import { ENGINE_SPECS, UciEngine } from "./stockfish";
-import { maia, type MaiaStatus } from "./maia";
+import { DEFAULT_MAIA_MODEL, MAIA_MODELS, maia, type MaiaStatus } from "./maia";
 import { fetchArchives, fetchMonth, fetchProfile, fetchStats, metaFromPgn, parseGame, type GameMeta, type Profile, type Stats } from "./games";
 import { analysisSig, analyzeGame, PRESETS, type AnalysisSettings, type GameAnalysis } from "./analysis";
-import { deleteAnalyses, loadAnalyses, saveAnalysis } from "./db";
+import { deleteAnalyses, deleteAnalysis as deleteStoredAnalysis, deleteStudy as deleteStoredStudy, loadAllAnalyses, loadAnalyses, loadStudies, saveAnalysis, saveStudy as persistStudy, type StudyEntry, type StoredAnalysis } from "./db";
 
-export type View = "home" | "games" | "review" | "profile" | "lab";
+export type View = "home" | "games" | "review" | "profile" | "lab" | "library";
 
 export interface EngineState {
   state: "idle" | "loading" | "ready" | "error";
@@ -25,12 +25,12 @@ export interface QueueState {
 }
 
 const SETTINGS_KEY = "prism.settings.v1";
-const defaultSettings: AnalysisSettings = { engineId: "sf17-lite", presetId: "standard", maia: true };
+const defaultSettings: AnalysisSettings = { engineId: "sf17-lite", presetId: "standard", maia: true, maiaModelId: DEFAULT_MAIA_MODEL };
 
 function loadSettings(): AnalysisSettings {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "null");
-    if (s && ENGINE_SPECS.some((e) => e.id === s.engineId) && PRESETS.some((p) => p.id === s.presetId)) return { ...defaultSettings, ...s };
+    if (s && ENGINE_SPECS.some((e) => e.id === s.engineId) && PRESETS.some((p) => p.id === s.presetId) && (!s.maiaModelId || MAIA_MODELS.some((m) => m.id === s.maiaModelId))) return { ...defaultSettings, ...s };
   } catch {
     /* ignore */
   }
@@ -74,6 +74,16 @@ interface AppState {
   loadUser: (name: string) => Promise<void>;
   loadMoreMonths: (count?: number) => Promise<void>;
   addPgn: (pgn: string) => string | null;
+  labFen: string;
+  setLabFen: (fen: string) => void;
+
+  libraryAnalyses: StoredAnalysis[];
+  studies: StudyEntry[];
+  refreshLibrary: () => Promise<void>;
+  addStudy: (study: StudyEntry) => Promise<void>;
+  removeStudy: (id: string) => Promise<void>;
+  removeStoredAnalysis: (id: string) => Promise<void>;
+  openStudy: (study: StudyEntry) => Promise<void>;
 
   selectedId: string | null;
   selectGame: (id: string, ply?: number) => void;
@@ -180,6 +190,52 @@ export const useApp = create<AppState>((set, get) => ({
     return meta.id;
   },
 
+  labFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  setLabFen: (labFen) => set({ labFen }),
+  libraryAnalyses: [],
+  studies: [],
+  refreshLibrary: async () => {
+    const [libraryAnalyses, studies] = await Promise.all([loadAllAnalyses(), loadStudies()]);
+    set({ libraryAnalyses, studies });
+  },
+  addStudy: async (study) => {
+    await persistStudy(study);
+    set((s) => ({ studies: [study, ...s.studies.filter((x) => x.id !== study.id)].sort((a, b) => b.createdAt - a.createdAt) }));
+  },
+  removeStudy: async (id) => {
+    await deleteStoredStudy(id);
+    set((s) => ({ studies: s.studies.filter((x) => x.id !== id) }));
+  },
+  removeStoredAnalysis: async (id) => {
+    await deleteStoredAnalysis(id);
+    set((s) => {
+      const analyses = { ...s.analyses };
+      delete analyses[id];
+      return { analyses, libraryAnalyses: s.libraryAnalyses.filter((x) => x.id !== id) };
+    });
+  },
+  openStudy: async (study) => {
+    if (study.gameId && study.meta) {
+      if (get().username !== study.username) {
+        await get().loadUser(study.username);
+        if (get().username !== study.username) {
+          const stored = await loadAnalyses(study.username);
+          const analyses: Record<string, GameAnalysis> = {};
+          const metaById: Record<string, GameMeta> = {};
+          for (const r of stored) { analyses[r.id] = r.analysis; metaById[r.id] = r.meta; }
+          set({ username: study.username, profile: null, stats: {}, analyses, metaById, games: [study.meta], archives: [], monthsLoaded: 0 });
+        }
+      }
+      set((s) => ({
+        metaById: { ...s.metaById, [study.gameId!]: study.meta! },
+        games: s.games.some((g) => g.id === study.gameId) ? s.games : [study.meta!, ...s.games],
+      }));
+      get().selectGame(study.gameId, study.ply ?? 0);
+    } else {
+      set({ labFen: study.fen, view: "lab", selectedId: null });
+    }
+  },
+
   selectedId: null,
   initialPly: null,
   selectGame: (id, ply) => set({ selectedId: id, view: "review", initialPly: ply ?? null }),
@@ -226,13 +282,14 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadMaia: async () => {
-    await maia.load();
+    await maia.load(get().settings.maiaModelId);
   },
 
   analyses: {},
   clearAnalyses: async () => {
-    await deleteAnalyses(get().username);
-    set({ analyses: {} });
+    const username = get().username;
+    await deleteAnalyses(username);
+    set((s) => ({ analyses: {}, libraryAnalyses: s.libraryAnalyses.filter((r) => r.username !== username) }));
   },
 
   queue: idleQueue,
@@ -258,7 +315,7 @@ export const useApp = create<AppState>((set, get) => ({
       if (settings.maia) {
         q({ label: "Loading Maia human model…" });
         try {
-          await maia.load();
+          await maia.load(settings.maiaModelId);
           useMaia = true;
         } catch (e) {
           console.warn("Maia unavailable", e);
@@ -276,8 +333,9 @@ export const useApp = create<AppState>((set, get) => ({
         q({ index: i, progress: 0, label: `${meta.white.username} vs ${meta.black.username}` });
         try {
           const a = await analyzeGame(parsed, settings, { engine, preset, useMaia }, (done, total) => q({ progress: done / total }), signal);
-          set((s) => ({ analyses: { ...s.analyses, [id]: a } }));
-          void saveAnalysis({ id, username: get().username, meta, analysis: a });
+          const record = { id, username: get().username, meta, analysis: a };
+          set((s) => ({ analyses: { ...s.analyses, [id]: a }, libraryAnalyses: [record, ...s.libraryAnalyses.filter((x) => x.id !== id)] }));
+          void saveAnalysis(record);
         } catch (e) {
           if (e instanceof DOMException && e.name === "AbortError") break;
           console.error(e);

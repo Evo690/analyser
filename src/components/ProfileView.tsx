@@ -60,7 +60,7 @@ export function ProfileView() {
   const m = agg.maia;
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-7">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold">{username}'s chess fingerprint</h2>
@@ -73,7 +73,7 @@ export function ProfileView() {
         </Button>
       </div>
 
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5">
+      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-5">
         <div className="card flex items-center gap-3 p-3.5">
           <Ring value={agg.accuracy} size={64} />
           <div>
@@ -87,14 +87,14 @@ export function ProfileView() {
         {m ? <Stat label="Human match" value={`${(m.top1 * 100).toFixed(0)}%`} sub="moves = Maia's top pick" color="#a78bfa" /> : <Stat label="Moves" value={String(agg.moves)} />}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
-          <div className="card p-4">
+      <div className="grid gap-5 lg:grid-cols-3">
+        <div className="space-y-5 lg:col-span-2">
+          <div className="card p-5">
             <SectionTitle icon="chart" right={<span className="flex items-center gap-3 text-[11px] text-ink-300"><span><span className="text-good">●</span> win</span><span><span className="text-rose-400">●</span> loss</span><span><span className="text-slate-400">●</span> draw</span></span>}>Accuracy trend</SectionTitle>
             <TrendChart data={agg.trend} onSelect={(id) => selectGame(id)} />
           </div>
 
-          <div className="card p-4">
+          <div className="card p-5">
             <SectionTitle icon="book">Openings</SectionTitle>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -128,8 +128,8 @@ export function ProfileView() {
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="card p-4">
+          <div className="grid gap-5 md:grid-cols-2">
+            <div className="card p-5">
               <SectionTitle icon="alert">Where points leak</SectionTitle>
               <div className="space-y-2.5">
                 {kindEntries.map(([k, v]) => (
@@ -138,7 +138,7 @@ export function ProfileView() {
               </div>
             </div>
 
-            <div className="card p-4">
+            <div className="card p-5">
               <SectionTitle icon="layers">Move quality (totals)</SectionTitle>
               <div className="space-y-1.5">
                 {(["brilliant", "great", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"] as const).map((c) => (
@@ -158,12 +158,12 @@ export function ProfileView() {
           </div>
         </div>
 
-        <div className="space-y-4">
-          <div className="card p-4">
+        <div className="space-y-5">
+          <div className="card p-5">
             <SectionTitle icon="target">Skill shape</SectionTitle>
             <Radar axes={radar} />
           </div>
-          <div className="card p-4">
+          <div className="card p-5">
             <SectionTitle icon="sparkle">What to work on</SectionTitle>
             <div className="space-y-2">
               {agg.insights.map((i) => (
@@ -176,7 +176,7 @@ export function ProfileView() {
       </div>
 
       {m && (
-        <div className="card mt-4 border-human/25 p-4">
+        <div className="card mt-5 border-human/25 p-5">
           <SectionTitle icon="user" right={<Chip color="#a78bfa">Maia-3</Chip>}>
             <span className="text-human">Human model across all games</span>
           </SectionTitle>
@@ -217,19 +217,19 @@ export function ProfileView() {
         </div>
       )}
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <div className="card p-4">
+      <div className="mt-5 grid gap-5 md:grid-cols-2">
+        <div className="card p-5">
           <SectionTitle icon="clock">Splits</SectionTitle>
           <div className="space-y-2">
-            {agg.byColor.w && <BarRow label="As White" labelW="w-24" rightW="w-32" value={agg.byColor.w.acc} color="#e8ebf2" right={`${agg.byColor.w.acc.toFixed(0)}% · ${(agg.byColor.w.score * 100).toFixed(0)}% score`} />}
+            {agg.byColor.w && <BarRow label="As White" labelW="w-24" rightW="w-32" value={agg.byColor.w.acc} color="#899596" right={`${agg.byColor.w.acc.toFixed(0)}% · ${(agg.byColor.w.score * 100).toFixed(0)}% score`} />}
             {agg.byColor.b && <BarRow label="As Black" labelW="w-24" rightW="w-32" value={agg.byColor.b.acc} color="#7c8aa5" right={`${agg.byColor.b.acc.toFixed(0)}% · ${(agg.byColor.b.score * 100).toFixed(0)}% score`} />}
             {agg.byTc.map((t) => (
-              <BarRow key={t.tc} label={t.tc[0].toUpperCase() + t.tc.slice(1)} labelW="w-24" rightW="w-32" value={t.acc} color="#2dd4bf" right={`${t.acc.toFixed(0)}% · ${t.games}g`} />
+              <BarRow key={t.tc} label={t.tc[0].toUpperCase() + t.tc.slice(1)} labelW="w-24" rightW="w-32" value={t.acc} color="#3ecf8e" right={`${t.acc.toFixed(0)}% · ${t.games}g`} />
             ))}
           </div>
         </div>
         {agg.time && (
-          <div className="card p-4">
+          <div className="card p-5">
             <SectionTitle icon="clock">Clock habits</SectionTitle>
             <div className="space-y-2">
               <BarRow label="Errors in time trouble" labelW="w-40" rightW="w-12" value={agg.time.lowTimeErrorShare * 100} color="#fb923c" right={(agg.time.lowTimeErrorShare * 100).toFixed(0) + "%"} />

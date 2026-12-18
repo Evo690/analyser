@@ -82,11 +82,11 @@ export function Button({
   type?: "button" | "submit";
 }) {
   const styles = {
-    primary: "bg-engine text-ink-950 hover:bg-teal-300 font-semibold shadow-[0_0_24px_-6px_rgba(45,212,191,0.6)]",
-    human: "bg-human text-ink-950 hover:bg-violet-300 font-semibold shadow-[0_0_24px_-6px_rgba(167,139,250,0.6)]",
-    soft: "bg-ink-600/70 hover:bg-ink-500 text-ink-50 border border-ink-400/30",
-    ghost: "hover:bg-ink-600/60 text-ink-100",
-    danger: "bg-bad/15 text-rose-300 hover:bg-bad/25 border border-bad/30",
+    primary: "bg-engine text-ink-950 hover:bg-emerald-300 font-semibold shadow-sm",
+    human: "bg-human text-white hover:bg-violet-500 font-semibold shadow-sm",
+    soft: "bg-ink-800 hover:bg-ink-700 text-ink-100 border border-ink-500/70 shadow-sm",
+    ghost: "hover:bg-ink-700 text-ink-100",
+    danger: "bg-rose-500/10 text-rose-300 hover:bg-rose-500/15 border border-rose-400/25",
   }[variant];
   return (
     <button
@@ -106,7 +106,7 @@ export function Chip({ children, color, className, title }: { children: ReactNod
     <span
       title={title}
       className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium leading-none border", className)}
-      style={color ? { color, borderColor: color + "55", background: color + "18" } : { borderColor: "#434b6155", background: "#212634" }}
+      style={color ? { color, borderColor: color + "55", background: color + "18" } : { borderColor: "#343e3f", background: "#1b2223" }}
     >
       {children}
     </span>
@@ -148,14 +148,16 @@ export function ProgressBar({ value, color = "#2dd4bf", className }: { value: nu
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; icon?: string }[]; value: T; onChange: (t: T) => void }) {
   return (
-    <div className="flex gap-1 rounded-xl bg-ink-850/80 p-1 border border-ink-500/30">
+    <div role="tablist" className="flex min-w-0 gap-1 overflow-x-auto border-b border-ink-500/40">
       {tabs.map((t) => (
         <button
           key={t.id}
+          role="tab"
+          aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
           className={cn(
-            "flex-1 flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition cursor-pointer",
-            value === t.id ? "bg-ink-600 text-white shadow" : "text-ink-200 hover:text-white hover:bg-ink-700",
+            "relative flex shrink-0 items-center justify-center gap-1.5 px-3.5 py-2.5 text-[13px] font-medium transition cursor-pointer",
+            value === t.id ? "text-ink-50 after:absolute after:inset-x-2 after:bottom-[-1px] after:h-0.5 after:rounded-full after:bg-engine" : "text-ink-300 hover:text-ink-50",
           )}
         >
           {t.icon && <Icon name={t.icon} size={14} />}

@@ -58,18 +58,18 @@ export function EvalGraph({
     >
       <defs>
         <linearGradient id="evg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#e8ebf2" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#e8ebf2" stopOpacity="0.12" />
+          <stop offset="0" stopColor="#3ecf8e" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#3ecf8e" stopOpacity="0.12" />
         </linearGradient>
       </defs>
       <path d={area} fill="url(#evg)" />
-      <path d={line} fill="none" stroke="#e8ebf2" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
-      <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="#2dd4bf" strokeOpacity="0.5" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+      <path d={line} fill="none" stroke="#e9efed" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+      <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="#3ecf8e" strokeOpacity="0.5" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
       {maiaPath && <path d={maiaPath} fill="none" stroke="#a78bfa" strokeWidth="1.6" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />}
       {moves
         .filter((m) => m.cls === "blunder" || m.cls === "mistake" || m.cls === "brilliant" || m.cls === "great")
         .map((m) => (
-          <circle key={m.ply} cx={x(m.ply + 1)} cy={y(values[m.ply + 1] ?? 50)} r={m.cls === "blunder" || m.cls === "brilliant" ? 3.2 : 2.4} fill={CLS[m.cls].color} stroke="#0a0c11" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          <circle key={m.ply} cx={x(m.ply + 1)} cy={y(values[m.ply + 1] ?? 50)} r={m.cls === "blunder" || m.cls === "brilliant" ? 3.2 : 2.4} fill={CLS[m.cls].color} stroke="#101415" strokeWidth="1" vectorEffect="non-scaling-stroke" />
         ))}
       <line x1={x(current)} x2={x(current)} y1="0" y2={H} stroke="#fbbf24" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
     </svg>
@@ -77,14 +77,14 @@ export function EvalGraph({
 }
 
 /* ───────────── Accuracy ring ───────────── */
-export function Ring({ value, size = 84, color = "#2dd4bf", label }: { value: number; size?: number; color?: string; label?: string }) {
+export function Ring({ value, size = 84, color = "#3ecf8e", label }: { value: number; size?: number; color?: string; label?: string }) {
   const r = size / 2 - 7;
   const c = 2 * Math.PI * r;
   const v = Math.max(0, Math.min(100, value));
   return (
     <div className="relative" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} stroke="#212634" strokeWidth="7" fill="none" />
+        <circle cx={size / 2} cy={size / 2} r={r} stroke="#252d2e" strokeWidth="7" fill="none" />
         <circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth="7" fill="none" strokeLinecap="round" strokeDasharray={`${(v / 100) * c} ${c}`} style={{ transition: "stroke-dasharray .6s ease" }} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -96,7 +96,7 @@ export function Ring({ value, size = 84, color = "#2dd4bf", label }: { value: nu
 }
 
 /* ───────────── Horizontal bar row ───────────── */
-export function BarRow({ label, value, max = 100, color = "#2dd4bf", right, labelW = "w-20", rightW = "w-12" }: { label: string; value: number; max?: number; color?: string; right?: string; labelW?: string; rightW?: string }) {
+export function BarRow({ label, value, max = 100, color = "#3ecf8e", right, labelW = "w-20", rightW = "w-12" }: { label: string; value: number; max?: number; color?: string; right?: string; labelW?: string; rightW?: string }) {
   return (
     <div className="flex items-center gap-2 text-xs">
       <span className={`${labelW} shrink-0 text-ink-200`}>{label}</span>
@@ -120,20 +120,20 @@ export function TrendChart({ data, onSelect, height = 150 }: { data: { id: strin
     const s = data.slice(Math.max(0, i - 3), i + 1);
     return s.reduce((a, b) => a + b.acc, 0) / s.length;
   });
-  const col = { win: "#4ade80", loss: "#f43f5e", draw: "#94a3b8" };
+  const col = { win: "#16a34a", loss: "#e11d48", draw: "#899596" };
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height }}>
       {[0, 0.5, 1].map((t) => (
         <g key={t}>
-          <line x1={P} x2={W - P} y1={y(lo + (hi - lo) * t)} y2={y(lo + (hi - lo) * t)} stroke="#212634" />
-          <text x={W - P} y={y(lo + (hi - lo) * t) - 3} fill="#6b748c" fontSize="9" textAnchor="end">
+          <line x1={P} x2={W - P} y1={y(lo + (hi - lo) * t)} y2={y(lo + (hi - lo) * t)} stroke="#252d2e" />
+          <text x={W - P} y={y(lo + (hi - lo) * t) - 3} fill="#899596" fontSize="9" textAnchor="end">
             {(lo + (hi - lo) * t).toFixed(0)}
           </text>
         </g>
       ))}
-      <path d={ma.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ")} fill="none" stroke="#2dd4bf" strokeWidth="2" strokeLinejoin="round" />
+      <path d={ma.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ")} fill="none" stroke="#3ecf8e" strokeWidth="2" strokeLinejoin="round" />
       {data.map((d, i) => (
-        <circle key={d.id} cx={x(i)} cy={y(d.acc)} r="4" fill={col[d.res]} stroke="#0a0c11" strokeWidth="1.5" className={onSelect ? "cursor-pointer" : ""} onClick={() => onSelect?.(d.id)}>
+        <circle key={d.id} cx={x(i)} cy={y(d.acc)} r="4" fill={col[d.res]} stroke="#101415" strokeWidth="1.5" className={onSelect ? "cursor-pointer" : ""} onClick={() => onSelect?.(d.id)}>
           <title>{`${d.acc.toFixed(1)}% · ${d.res}`}</title>
         </circle>
       ))}
@@ -154,23 +154,23 @@ export function Radar({ axes, size = 260 }: { axes: { label: string; value: numb
   return (
     <svg viewBox={`0 0 ${size} ${size}`} className="mx-auto w-full max-w-[300px]">
       {[0.25, 0.5, 0.75, 1].map((v) => (
-        <polygon key={v} points={poly(v)} fill="none" stroke="#2c3243" strokeWidth="1" />
+        <polygon key={v} points={poly(v)} fill="none" stroke="#252d2e" strokeWidth="1" />
       ))}
       {axes.map((_, i) => {
         const [x, y] = pt(i, 1);
-        return <line key={i} x1={c} y1={c} x2={x} y2={y} stroke="#2c3243" />;
+        return <line key={i} x1={c} y1={c} x2={x} y2={y} stroke="#252d2e" />;
       })}
-      <polygon points={shape} fill="rgba(45,212,191,.22)" stroke="#2dd4bf" strokeWidth="2" strokeLinejoin="round" />
+      <polygon points={shape} fill="rgba(45,212,191,.22)" stroke="#3ecf8e" strokeWidth="2" strokeLinejoin="round" />
       {axes.map((a, i) => {
         const [x, y] = pt(i, 1.2);
         const [vx, vy] = pt(i, Math.max(0.04, (a.value ?? 0) / 100));
         return (
           <g key={a.label}>
-            <circle cx={vx} cy={vy} r="3" fill="#2dd4bf" />
-            <text x={x} y={y} fill="#98a1b6" fontSize="10" textAnchor="middle" dominantBaseline="middle">
+            <circle cx={vx} cy={vy} r="3" fill="#3ecf8e" />
+            <text x={x} y={y} fill="#899596" fontSize="10" textAnchor="middle" dominantBaseline="middle">
               {a.label}
             </text>
-            <text x={x} y={y + 11} fill="#e8ebf2" fontSize="10" fontWeight="600" textAnchor="middle" dominantBaseline="middle">
+            <text x={x} y={y + 11} fill="#3ecf8e" fontSize="10" fontWeight="600" textAnchor="middle" dominantBaseline="middle">
               {a.value === null ? "–" : a.value.toFixed(0)}
             </text>
           </g>
@@ -195,7 +195,7 @@ export function Fingerprint({ fit, rating, fitElo }: { fit: { elo: number; ll: n
       {fit.map((f) => (
         <g key={f.elo}>
           <circle cx={x(f.elo)} cy={y(f.ll)} r="3" fill="#a78bfa" />
-          <text x={x(f.elo)} y={H - 4} fill="#6b748c" fontSize="9" textAnchor="middle">
+          <text x={x(f.elo)} y={H - 4} fill="#899596" fontSize="9" textAnchor="middle">
             {f.elo}
           </text>
         </g>
@@ -210,8 +210,8 @@ export function Fingerprint({ fit, rating, fitElo }: { fit: { elo: number; ll: n
       )}
       {fitElo && (
         <g>
-          <line x1={x(fitElo)} x2={x(fitElo)} y1="14" y2={H - P} stroke="#2dd4bf" />
-          <text x={x(fitElo)} y="10" fill="#2dd4bf" fontSize="9" fontWeight="600" textAnchor="middle">
+          <line x1={x(fitElo)} x2={x(fitElo)} y1="14" y2={H - P} stroke="#3ecf8e" />
+          <text x={x(fitElo)} y="10" fill="#3ecf8e" fontSize="9" fontWeight="600" textAnchor="middle">
             fit {fitElo}
           </text>
         </g>
@@ -229,13 +229,13 @@ export function TimeBars({ moves }: { moves: MoveReview[] }) {
   const bw = Math.max(1.5, (W / Math.max(1, moves.length)) * 0.78);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-lg bg-ink-850 ring-1 ring-ink-500/30" preserveAspectRatio="none" style={{ height: H }}>
-      <line x1="0" x2={W} y1={mid} y2={mid} stroke="#2c3243" />
+      <line x1="0" x2={W} y1={mid} y2={mid} stroke="#252d2e" />
       {moves.map((m) => {
         if (m.timeSpent === undefined) return null;
         const h = (Math.min(m.timeSpent, 60) / maxT) * (mid - 4);
         const cx = ((m.ply + 0.5) / moves.length) * W;
         const bad = (m.cls as MoveClass) === "blunder" || m.cls === "mistake";
-        const color = bad ? CLS[m.cls].color : m.lowTime ? "#64748b" : m.color === "w" ? "#cbd5e1" : "#7c8aa5";
+        const color = bad ? CLS[m.cls].color : m.lowTime ? "#64748b" : m.color === "w" ? "#d4d4d8" : "#899596";
         return <rect key={m.ply} x={cx - bw / 2} width={bw} y={m.color === "w" ? mid - h : mid} height={Math.max(1, h)} fill={color} rx="0.8" />;
       })}
     </svg>
