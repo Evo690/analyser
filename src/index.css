@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-ink-950: #07090d;
+  --color-ink-900: #0a0c11;
+  --color-ink-850: #0e1118;
+  --color-ink-800: #12151d;
+  --color-ink-700: #181c26;
+  --color-ink-600: #212634;
+  --color-ink-500: #2c3243;
+  --color-ink-400: #434b61;
+  --color-ink-300: #6b748c;
+  --color-ink-200: #98a1b6;
+  --color-ink-100: #c6ccda;
+  --color-ink-50: #e8ebf2;
+
+  --color-engine: #2dd4bf;
+  --color-human: #a78bfa;
+  --color-played: #fbbf24;
+  --color-bad: #f43f5e;
+  --color-good: #4ade80;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ink-900);
+  color: var(--color-ink-50);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  background-image:
+    radial-gradient(1200px 500px at 85% -10%, rgba(167, 139, 250, 0.08), transparent 60%),
+    radial-gradient(900px 500px at -5% 0%, rgba(45, 212, 191, 0.07), transparent 55%);
+  background-attachment: fixed;
+}
+
+::selection {
+  background: rgba(45, 212, 191, 0.3);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2c3243 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #2c3243;
+  border-radius: 8px;
+}
+
+.card {
+  background: linear-gradient(180deg, rgba(24, 28, 38, 0.85), rgba(18, 21, 29, 0.85));
+  border: 1px solid rgba(67, 75, 97, 0.35);
+  border-radius: 14px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-feature-settings: "zero" 1;
+}
+
+.board-light {
+  background: #a7b1c8;
+}
+.board-dark {
+  background: #63708c;
+}
+
+@keyframes pulse-bar {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.pulse-bar {
+  animation: pulse-bar 1.4s ease-in-out infinite;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.fade-up {
+  animation: fade-up 0.35s ease both;
+}
+
+.shimmer {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+input[type="range"] {
+  accent-color: #a78bfa;
+}
