@@ -6,6 +6,7 @@ import { Home } from "@/components/Home";
 import { GamesView } from "@/components/GamesView";
 import { ReviewView } from "@/components/ReviewView";
 import { ProfileView } from "@/components/ProfileView";
+import { ScanView } from "@/components/ScanView";
 import { ModelSettings } from "@/components/ModelSettings";
 import { Icon, Spinner } from "@/components/ui";
 
@@ -27,16 +28,17 @@ export default function App() {
   const [q, setQ] = useState("");
 
   useEffect(() => {
-    // restore Maia silently if its weights are already cached in this browser
-    maia.isCached().then((c) => {
-      if (c) maia.load().catch(() => undefined);
+    // restore the selected Maia model silently if its weights are already cached in this browser
+    maia.isCached(settings.maiaModel).then((c) => {
+      if (c) maia.load(settings.maiaModel).catch(() => undefined);
     });
-  }, []);
+  }, [settings.maiaModel]);
 
   const es = engineStates[settings.engineId];
   const engState = es?.state ?? "idle";
   const nav: { id: View; label: string; icon: string; show: boolean }[] = [
     { id: "games", label: "Games", icon: "list", show: !!username },
+    { id: "scan", label: "Scan", icon: "gauge", show: true },
     { id: "review", label: "Review", icon: "target", show: !!selectedId },
     { id: "profile", label: "Profile", icon: "chart", show: !!username },
     { id: "lab", label: "Lab", icon: "flask", show: true },
@@ -100,6 +102,7 @@ export default function App() {
       <main className="flex-1">
         {view === "home" && <Home />}
         {view === "games" && (username ? <GamesView /> : <Home />)}
+        {view === "scan" && <ScanView />}
         {view === "review" && (selectedId ? <ReviewView key={selectedId} /> : <GamesView />)}
         {view === "profile" && <ProfileView key={Object.keys(analyses).length} />}
         {view === "lab" && <ReviewView lab key="lab" />}

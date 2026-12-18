@@ -59,7 +59,7 @@ function GameRow({ g, selected, onToggle }: { g: GameMeta; selected: boolean; on
 const TC = ["bullet", "blitz", "rapid", "daily"] as const;
 
 export function GamesView() {
-  const { profile, stats, games, archives, monthsLoaded, loadingGames, loadMoreMonths, username, queue, analyze, cancelQueue, settings, analyses, setSettingsOpen, setView, engineStates } = useApp();
+  const { profile, stats, games, archives, monthsLoaded, loadingGames, loadMoreMonths, username, queue, analyze, cancelQueue, settings, analyses, setSettingsOpen, setView, engineStates, scan } = useApp();
   const [tcs, setTcs] = useState<Set<string>>(new Set());
   const [colorF, setColorF] = useState<"all" | "w" | "b">("all");
   const [resF, setResF] = useState<"all" | "win" | "loss" | "draw">("all");
@@ -136,14 +136,17 @@ export function GamesView() {
             </Button>
           ) : (
             <>
-              <Button variant="soft" disabled={!list.length} onClick={() => analyze(pending(list.slice(0, 5).map((g) => g.id)))}>
+              <Button variant="soft" disabled={!list.length || scan.running} onClick={() => analyze(pending(list.slice(0, 5).map((g) => g.id)))}>
                 <Icon name="bolt" size={14} /> Latest 5
               </Button>
-              <Button variant="soft" disabled={!list.length} onClick={() => analyze(pending(list.slice(0, 15).map((g) => g.id)))}>
+              <Button variant="soft" disabled={!list.length || scan.running} onClick={() => analyze(pending(list.slice(0, 15).map((g) => g.id)))}>
                 Latest 15
               </Button>
-              <Button variant="primary" disabled={!sel.size} onClick={() => analyze(pending([...sel]))}>
+              <Button variant="primary" disabled={!sel.size || scan.running} onClick={() => analyze(pending([...sel]))}>
                 <Icon name="play" size={14} /> Analyze selected{sel.size ? ` (${sel.size})` : ""}
+              </Button>
+              <Button variant="human" disabled={!list.length || queue.running} onClick={() => setView("scan")} title="Quick Elo estimate + fair-play check">
+                <Icon name="gauge" size={14} /> Elo scan
               </Button>
             </>
           )}
@@ -167,6 +170,23 @@ export function GamesView() {
             )}
             {queue.error && <p className="mt-2 text-xs text-rose-300">{queue.error}</p>}
             {!queue.running && queue.failed.length > 0 && <p className="mt-2 text-xs text-amber-300">{queue.failed.length} game(s) could not be analyzed.</p>}
+          </div>
+        )}
+        {scan.running && (
+          <div className="mt-3">
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="flex items-center gap-2 text-ink-100">
+                <Spinner size={13} className="text-human" />
+                Elo scan · game {Math.min(scan.gameIdx + 1, scan.gamesTotal)}/{scan.gamesTotal} · {scan.label}
+              </span>
+              <span className="mono text-ink-300">{Math.round(((scan.gameIdx + scan.posFrac) / Math.max(1, scan.gamesTotal)) * 100)}%</span>
+            </div>
+            <ProgressBar value={(scan.gameIdx + scan.posFrac) / Math.max(1, scan.gamesTotal)} color="#a78bfa" />
+            <p className="mt-1.5 text-[11px] text-ink-300">
+              <button onClick={() => setView("scan")} className="cursor-pointer text-engine hover:underline">
+                Open the scan view →
+              </button>
+            </p>
           </div>
         )}
         {nAnalyzed > 0 && !queue.running && (

@@ -1,5 +1,6 @@
 import { buildReview, estimateElo, FP_ELOS, type ErrorKind, type GameAnalysis, type MoveClass, type MoveReview, type Phase, type PlayerSummary, type Review } from "./analysis";
-import { parseGame, resultFor, type GameMeta, type ParsedGame } from "./games";
+import { parseGame, parseTimeControl, resultFor, type GameMeta, type ParsedGame } from "./games";
+import { fairPlayFor, LEVEL_META } from "./fairplay";
 
 export interface Insight {
   id: string;
@@ -40,12 +41,29 @@ export function keyMoments(review: Review, color?: "w" | "b", count = 6): MoveRe
     .sort((a, b) => a.ply - b.ply);
 }
 
-export function gameInsights(_game: ParsedGame, review: Review, color: "w" | "b"): Insight[] {
+export function gameInsights(game: ParsedGame, review: Review, color: "w" | "b"): Insight[] {
   const me: PlayerSummary = color === "w" ? review.w : review.b;
   const opp: PlayerSummary = color === "w" ? review.b : review.w;
   const out: Insight[] = [];
   const mine = review.moves.filter((m) => m.color === color);
   if (!mine.length) return out;
+
+  // fair-play heuristic (same one the quick scan uses)
+  const { base } = parseTimeControl(game.meta.timeControl);
+  const fair = fairPlayFor(review.moves, color, { rating: me.rating, hasMaia: !!me.maia, useTime: base >= 180 });
+  if (fair.level !== "clean") {
+    const meta = LEVEL_META[fair.level];
+    const example = fair.flags[0];
+    out.push({
+      id: "fair",
+      tone: fair.level === "likely" || fair.level === "suspicious" ? "bad" : "warn",
+      title: `Fair play: ${meta.label.toLowerCase()}${fair.flags.length ? ` · ${fair.flags.length} flagged move${fair.flags.length === 1 ? "" : "s"}` : ""}`,
+      body:
+        `${meta.desc} Engine-best in ${fair.stats.criticalPerfect}/${fair.stats.critical} critical positions.` +
+        (example ? ` Example: ${Math.floor(example.ply / 2) + 1}${example.color === "w" ? "." : "…"} ${example.san} — ${example.reasons[0]}.` : "") +
+        " Heuristic only — check the pattern across games before concluding anything.",
+    });
+  }
 
   const diff = me.accuracy - opp.accuracy;
   out.push({

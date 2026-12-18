@@ -1,7 +1,7 @@
 import { Chess } from "chess.js";
 import { parseTimeControl, type ParsedGame } from "./games";
 import { type EngineLine, type UciEngine, scoreToWp } from "./stockfish";
-import { maia, type MaiaMove } from "./maia";
+import { maia, type MaiaModelId, type MaiaMove } from "./maia";
 
 /* ───────────────────────────── types ───────────────────────────── */
 
@@ -30,6 +30,7 @@ export interface AnalysisSettings {
   engineId: string;
   presetId: string;
   maia: boolean;
+  maiaModel: MaiaModelId;
 }
 
 export const FP_ELOS = [1000, 1300, 1600, 1900, 2200, 2500];
@@ -207,7 +208,7 @@ function nonPawnMaterial(fen: string): number {
   return t;
 }
 
-function phaseOf(fen: string, ply: number): Phase {
+export function phaseOf(fen: string, ply: number): Phase {
   const m = nonPawnMaterial(fen);
   if (m <= 26) return "endgame";
   if (ply < 20 && m >= 50) return "opening";
@@ -227,7 +228,7 @@ function classify(loss: number, isTop: boolean): MoveClass {
   return "blunder";
 }
 
-const clampCp = (cp: number | null, mate: number | null) => (mate !== null ? (mate > 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, cp ?? 0)));
+export const clampCp = (cp: number | null, mate: number | null) => (mate !== null ? (mate > 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, cp ?? 0)));
 
 function moveWp(pos: PositionEval, uci: string): number | undefined {
   const l = pos.lines.find((x) => x.uci === uci);
@@ -309,7 +310,7 @@ export async function analyzeGame(
       const oppoElo = mv.color === "w" ? game.meta.black.rating : game.meta.white.rating;
       const levels = [selfElo, ...(preset.fingerprint ? FP_ELOS : [])];
       try {
-        const preds = await maia.predict(fen, levels, oppoElo);
+        const preds = await maia.predict(fen, levels, oppoElo, game.fens.slice(Math.max(0, i - 7), i + 1));
         const main = preds[0];
         pos.maia = {
           elo: main.elo,
@@ -355,7 +356,7 @@ export async function analyzeGame(
 }
 
 export function analysisSig(s: AnalysisSettings) {
-  return `${s.engineId}|${s.presetId}|${s.maia ? "m" : "-"}`;
+  return `${s.engineId}|${s.presetId}|${s.maia ? "m" + (s.maiaModel === "fast" ? "f" : "s") : "-"}`;
 }
 
 /* ───────────────────────────── review builder ───────────────────────────── */

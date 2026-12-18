@@ -17,7 +17,8 @@ function Stat({ label, value, sub, color }: { label: string; value: string; sub?
 }
 
 export function ProfileView() {
-  const { analyses, metaById, username, selectGame, setView, queue } = useApp();
+  const { analyses, metaById, username, selectGame, setView, queue, scan } = useApp();
+  const scanForUser = scan.result && scan.result.username.toLowerCase() === username.toLowerCase() ? scan.result : null;
   const items = useMemo(() => {
     const out = [];
     for (const a of Object.values(analyses)) {
@@ -85,6 +86,7 @@ export function ProfileView() {
         <Stat label="Brilliant + great" value={String(agg.counts.brilliant + agg.counts.great)} sub={`${agg.counts.brilliant} brilliant · ${agg.counts.great} great`} color="#22d3c5" />
         {m?.fitElo ? <Stat label="Play fingerprint" value={`${m.fitElo}${m.fitEdge ? (m.fitEdge === "low" ? "−" : "+") : ""}`} sub={`avg rating ${Math.round(m.avgRating)}`} color="#a78bfa" /> : <Stat label="Games" value={String(agg.games)} />}
         {m ? <Stat label="Human match" value={`${(m.top1 * 100).toFixed(0)}%`} sub="moves = Maia's top pick" color="#a78bfa" /> : <Stat label="Moves" value={String(agg.moves)} />}
+        {scanForUser && <Stat label="Elo scan" value={String(scanForUser.elo.elo)} sub={`${scanForUser.elo.low}–${scanForUser.elo.high} · ${scanForUser.elo.games} recent games`} color="#2dd4bf" />}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">

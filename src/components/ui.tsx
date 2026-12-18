@@ -45,6 +45,13 @@ const ICONS: Record<string, ReactNode> = {
   paste: <path d="M9 4h6v3H9zM7 5H5v16h14V5h-2M9 12h6M9 16h4" />,
   plus: <path d="M12 5v14M5 12h14" />,
   book: <path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M9 7h6" />,
+  gauge: (
+    <>
+      <path d="M3.5 17a9 9 0 1 1 17 0" />
+      <path d="M12 13.5 16 9" />
+      <circle cx="12" cy="13.5" r="1.4" fill="currentColor" stroke="none" />
+    </>
+  ),
 };
 
 export function Icon({ name, className, size = 16 }: { name: keyof typeof ICONS | string; className?: string; size?: number }) {

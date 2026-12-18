@@ -15,6 +15,7 @@ export interface EngineSpec {
 }
 
 const U17 = "https://unpkg.com/stockfish@17.1.0/src/";
+const U18 = "https://unpkg.com/stockfish@18.0.8/bin/";
 const U19 = "https://unpkg.com/stockfish@19.0.2/bin/";
 
 export const ENGINE_SPECS: EngineSpec[] = [
@@ -38,6 +39,26 @@ export const ENGINE_SPECS: EngineSpec[] = [
     js: U17 + "stockfish-17.1-single-a496a04.js",
     wasm: U17 + "stockfish-17.1-single-a496a04.wasm",
     parts: 6,
+  },
+  {
+    id: "sf18-lite",
+    name: "Stockfish 18 Lite",
+    version: "18",
+    sizeMB: 7,
+    strength: "~3200 Elo",
+    note: "Small NNUE net, single-threaded, loads in seconds. A great workhorse for quick scans.",
+    js: U18 + "stockfish-18-lite-single.js",
+    wasm: U18 + "stockfish-18-lite-single.wasm",
+  },
+  {
+    id: "sf18-full",
+    name: "Stockfish 18 NNUE",
+    version: "18",
+    sizeMB: 108,
+    strength: "~3640 Elo",
+    note: "Full-strength Stockfish 18 network. One-off 108 MB download, cached afterwards.",
+    js: U18 + "stockfish-18-single.js",
+    wasm: U18 + "stockfish-18-single.wasm",
   },
   {
     id: "sf19-lite",

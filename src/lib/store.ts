@@ -1,11 +1,12 @@
 import { create } from "zustand";
 import { ENGINE_SPECS, UciEngine } from "./stockfish";
-import { maia, type MaiaStatus } from "./maia";
+import { maia, MAIA_MODELS, type MaiaModelId, type MaiaStatus } from "./maia";
 import { fetchArchives, fetchMonth, fetchProfile, fetchStats, metaFromPgn, parseGame, type GameMeta, type Profile, type Stats } from "./games";
 import { analysisSig, analyzeGame, PRESETS, type AnalysisSettings, type GameAnalysis } from "./analysis";
 import { deleteAnalyses, loadAnalyses, saveAnalysis } from "./db";
+import { scanCandidates, scanRecentGames, type ScanResult } from "./eloScan";
 
-export type View = "home" | "games" | "review" | "profile" | "lab";
+export type View = "home" | "games" | "review" | "profile" | "lab" | "scan";
 
 export interface EngineState {
   state: "idle" | "loading" | "ready" | "error";
@@ -25,16 +26,47 @@ export interface QueueState {
 }
 
 const SETTINGS_KEY = "prism.settings.v1";
-const defaultSettings: AnalysisSettings = { engineId: "sf17-lite", presetId: "standard", maia: true };
+const SCAN_KEY = "prism.scan.v1";
+const defaultSettings: AnalysisSettings = { engineId: "sf17-lite", presetId: "standard", maia: true, maiaModel: "standard" };
 
 function loadSettings(): AnalysisSettings {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "null");
-    if (s && ENGINE_SPECS.some((e) => e.id === s.engineId) && PRESETS.some((p) => p.id === s.presetId)) return { ...defaultSettings, ...s };
+    if (
+      s &&
+      ENGINE_SPECS.some((e) => e.id === s.engineId) &&
+      PRESETS.some((p) => p.id === s.presetId) &&
+      (s.maiaModel === undefined || MAIA_MODELS.some((m) => m.id === s.maiaModel))
+    )
+      return { ...defaultSettings, ...s };
   } catch {
     /* ignore */
   }
   return defaultSettings;
+}
+
+interface ScanBlob {
+  username: string;
+  n: number;
+  maia: boolean;
+  result: ScanResult | null;
+}
+
+function loadScanBlob(username: string): ScanBlob | null {
+  try {
+    const b: ScanBlob = JSON.parse(localStorage.getItem(SCAN_KEY) ?? "null");
+    if (b && b.username?.toLowerCase() === username.toLowerCase()) return b;
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+function saveScanBlob(b: ScanBlob) {
+  try {
+    localStorage.setItem(SCAN_KEY, JSON.stringify(b));
+  } catch {
+    /* ignore */
+  }
 }
 
 export function recentUsers(): string[] {
@@ -56,6 +88,7 @@ function pushRecent(u: string) {
 const engines = new Map<string, UciEngine>();
 const enginePromises = new Map<string, Promise<UciEngine>>();
 let abort: AbortController | null = null;
+let scanAbort: AbortController | null = null;
 
 interface AppState {
   view: View;
@@ -98,7 +131,27 @@ interface AppState {
   cancelQueue: () => void;
   settingsOpen: boolean;
   setSettingsOpen: (b: boolean) => void;
+
+  scan: ScanState;
+  scanN: number;
+  scanMaia: boolean;
+  setScanN: (n: number) => void;
+  setScanMaia: (b: boolean) => void;
+  runScan: () => Promise<void>;
+  cancelScan: () => void;
 }
+
+export interface ScanState {
+  running: boolean;
+  gameIdx: number;
+  gamesTotal: number;
+  posFrac: number;
+  label: string;
+  error?: string;
+  result: ScanResult | null;
+}
+
+const idleScan: ScanState = { running: false, gameIdx: 0, gamesTotal: 0, posFrac: 0, label: "", result: null };
 
 const idleQueue: QueueState = { ids: [], index: 0, progress: 0, running: false, label: "", failed: [] };
 
@@ -130,9 +183,11 @@ export const useApp = create<AppState>((set, get) => ({
         analyses[r.id] = r.analysis;
         metaById[r.id] = r.meta;
       }
-      pushRecent(profile.username.toLowerCase());
+      const uname = profile.username.toLowerCase();
+      pushRecent(uname);
+      const blob = loadScanBlob(uname);
       set({
-        username: profile.username.toLowerCase(),
+        username: uname,
         profile,
         stats,
         archives,
@@ -143,6 +198,9 @@ export const useApp = create<AppState>((set, get) => ({
         view: "games",
         selectedId: null,
         queue: idleQueue,
+        scan: { ...idleScan, result: blob?.result ?? null },
+        scanN: blob?.n ?? 10,
+        scanMaia: blob?.maia ?? true,
       });
       await get().loadMoreMonths(2);
     } catch (e) {
@@ -186,7 +244,9 @@ export const useApp = create<AppState>((set, get) => ({
 
   settings: loadSettings(),
   setSettings: (s) => {
-    const settings = { ...get().settings, ...s };
+    const prev = get().settings;
+    const settings = { ...prev, ...s };
+    if (settings.maiaModel !== prev.maiaModel) maia.setModel(settings.maiaModel as MaiaModelId);
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     } catch {
@@ -226,7 +286,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadMaia: async () => {
-    await maia.load();
+    await maia.load(get().settings.maiaModel);
   },
 
   analyses: {},
@@ -242,7 +302,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   analyze: async (ids, opts) => {
-    if (get().queue.running) return;
+    if (get().queue.running || get().scan.running) return;
     const settings = get().settings;
     const sig = analysisSig(settings);
     const todo = ids.filter((id) => opts?.force || get().analyses[id]?.sig !== sig);
@@ -288,6 +348,52 @@ export const useApp = create<AppState>((set, get) => ({
       q({ error: e instanceof Error ? e.message : String(e) });
     } finally {
       q({ running: false, index: todo.length, progress: 1, label: "" });
+    }
+  },
+
+  /* ── quick Elo scan + fair-play check ── */
+  scan: idleScan,
+  scanN: 10,
+  scanMaia: true,
+  setScanN: (n) => set({ scanN: n }),
+  setScanMaia: (b) => set({ scanMaia: b }),
+  cancelScan: () => scanAbort?.abort(),
+
+  runScan: async () => {
+    const st = get();
+    if (st.scan.running || st.queue.running || !st.username) return;
+    const { username, settings, games, scanN, scanMaia } = st;
+    const q = (p: Partial<ScanState>) => set((s) => ({ scan: { ...s.scan, ...p } }));
+    const ac = new AbortController();
+    scanAbort = ac;
+    q({ running: true, error: undefined, gameIdx: 0, gamesTotal: scanN, posFrac: 0, label: "Loading engine…" });
+    try {
+      const engine = await get().loadEngine(settings.engineId);
+      let useMaia = false;
+      if (settings.maia && scanMaia) {
+        q({ label: "Loading human model…" });
+        try {
+          await maia.load(settings.maiaModel);
+          useMaia = maia.status === "ready";
+        } catch (e) {
+          console.warn("Maia unavailable for scan", e);
+        }
+      }
+      const inputs = scanCandidates(games, username, scanN);
+      if (!inputs.length) throw new Error("No recent games long enough to scan — load more months first.");
+      const result = await scanRecentGames(username, inputs, {
+        engine,
+        useMaia,
+        signal: ac.signal,
+        onProgress: (gameIdx, gamesTotal, posFrac, label) => q({ gameIdx, gamesTotal, posFrac, label }),
+      });
+      q({ running: false, result, label: "", posFrac: 1 });
+      saveScanBlob({ username, n: scanN, maia: scanMaia, result });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") q({ running: false, label: "" });
+      else q({ running: false, label: "", error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      scanAbort = null;
     }
   },
 

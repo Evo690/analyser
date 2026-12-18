@@ -1,5 +1,6 @@
 import { useApp } from "@/lib/store";
 import { ENGINE_SPECS } from "@/lib/stockfish";
+import { MAIA_MODELS } from "@/lib/maia";
 import { PRESETS } from "@/lib/analysis";
 import { cn } from "@/utils/cn";
 import { Button, Chip, Icon, ProgressBar, Spinner } from "./ui";
@@ -8,6 +9,7 @@ export function ModelSettings() {
   const { settingsOpen, setSettingsOpen, settings, setSettings, engineStates, loadEngine, maiaStatus, maiaProgress, maiaError, loadMaia, clearAnalyses, username, analyses } = useApp();
   if (!settingsOpen) return null;
   const nAnalyses = Object.keys(analyses).length;
+  const activeModel = MAIA_MODELS.find((m) => m.id === settings.maiaModel) ?? MAIA_MODELS[0];
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/65 p-4 backdrop-blur-sm sm:p-8" onClick={() => setSettingsOpen(false)}>
@@ -106,12 +108,36 @@ export function ModelSettings() {
           <h3 className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-human">
             <Icon name="user" size={13} /> Human model · Maia-3
           </h3>
+          <div className="mb-2 grid gap-2 sm:grid-cols-2">
+            {MAIA_MODELS.map((m) => {
+              const active = settings.maiaModel === m.id;
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => setSettings({ maiaModel: m.id })}
+                  className={cn("cursor-pointer rounded-xl border p-2.5 text-left transition", active ? "border-human/60 bg-human/8" : "border-ink-500/40 bg-ink-850/60 hover:border-ink-400")}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">{m.label}</span>
+                    <span className="mono text-[11px] text-ink-300">{m.sizeMB} MB</span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-ink-200">{m.desc}</p>
+                  {active && maiaStatus === "ready" && (
+                    <span className="mt-1.5 flex items-center gap-1.5 text-[11px] text-good">
+                      <Icon name="check" size={12} /> loaded
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
           <div className="rounded-xl border border-human/30 bg-human/5 p-3.5">
             <div className="flex flex-wrap items-center gap-3">
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold">Maia-3 (CSSLab, University of Toronto)</div>
+                <div className="text-sm font-semibold">{activeModel.label} · CSSLab, University of Toronto</div>
                 <p className="mt-1 text-xs leading-relaxed text-ink-200">
-                  A transformer trained on human games, conditioned on both players' ratings (600–2600). It tells you which moves people actually play, how hard each position is, and what level your play resembles. Runs through ONNX Runtime (WASM), 45 MB.
+                  A transformer trained on millions of human games, conditioned on both players' ratings (600–2600). It tells you which moves people actually
+                  play, how hard each position is, and what level your play resembles. Runs through ONNX Runtime (WASM) — everything stays in your browser.
                 </p>
               </div>
               <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-100">
@@ -127,12 +153,12 @@ export function ModelSettings() {
               ) : maiaStatus === "downloading" || maiaStatus === "loading" ? (
                 <div>
                   <ProgressBar value={maiaProgress} color="#a78bfa" />
-                  <p className="mt-1 text-[11px] text-ink-300">{maiaStatus === "downloading" ? `Downloading… ${(maiaProgress * 100).toFixed(0)}%` : "Starting runtime…"}</p>
+                  <p className="mt-1 text-[11px] text-ink-300">{maiaStatus === "downloading" ? `Downloading ${(activeModel.sizeMB)} MB… ${(maiaProgress * 100).toFixed(0)}%` : "Starting runtime…"}</p>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
                   <Button variant="human" className="!px-2.5 !py-1 text-xs" onClick={() => loadMaia().catch(() => undefined)}>
-                    <Icon name="download" size={13} /> {maiaStatus === "error" ? "Retry download" : "Download model"}
+                    <Icon name="download" size={13} /> {maiaStatus === "error" ? "Retry download" : `Download ${activeModel.sizeMB} MB`}
                   </Button>
                   {maiaStatus === "error" && <span className="truncate text-[11px] text-rose-300">{maiaError}</span>}
                 </div>

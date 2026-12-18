@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { useApp } from "@/lib/store";
-import { parseGame, prettyTermination, userColor, type GameMeta, type ParsedGame } from "@/lib/games";
+import { parseGame, parseTimeControl, prettyTermination, userColor, type GameMeta, type ParsedGame } from "@/lib/games";
 import { buildReview, fmtEval, posEvalWhite, pvToSan, sanFromUci, type MoveReview, type PositionEval, type Review } from "@/lib/analysis";
+import { fairPlayFor, type FairPlay, type MoveFlag } from "@/lib/fairplay";
 import { ENGINE_SPECS, type EngineLine } from "@/lib/stockfish";
 import { maia, type MaiaPrediction } from "@/lib/maia";
 import { cn } from "@/utils/cn";
@@ -82,20 +83,22 @@ function useLiveEngine(fen: string, enabled: boolean, multipv: number) {
   return state.fen === fen ? state : { fen, lines: [] as EngineLine[], depth: 0, nps: 0, done: false };
 }
 
-function useHuman(fen: string, selfElo: number, oppoElo: number, enabled: boolean) {
+function useHuman(fen: string, selfElo: number, oppoElo: number, enabled: boolean, history?: string[]) {
   const status = useApp((s) => s.maiaStatus);
   const [res, setRes] = useState<{ key: string; preds: MaiaPrediction[] } | null>(null);
-  const key = `${fen}|${selfElo}|${oppoElo}`;
+  const hk = history?.join(",") ?? "";
+  const key = `${fen}|${selfElo}|${oppoElo}|${hk}`;
   useEffect(() => {
     if (!enabled || status !== "ready") return;
     let c = false;
     maia
-      .predict(fen, [selfElo, ...SPREAD], oppoElo)
+      .predict(fen, [selfElo, ...SPREAD], oppoElo, history)
       .then((preds) => !c && setRes({ key, preds }))
       .catch(() => undefined);
     return () => {
       c = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fen, selfElo, oppoElo, enabled, status, key]);
   return res?.key === key ? res.preds : null;
 }
@@ -153,11 +156,11 @@ function explain(m: MoveReview, rating: number): string {
   }
 }
 
-function MoveCard({ m, rating, onShowBest }: { m: MoveReview; rating: number; onShowBest: () => void }) {
+function MoveCard({ m, rating, onShowBest, flag }: { m: MoveReview; rating: number; onShowBest: () => void; flag?: MoveFlag }) {
   const c = CLS[m.cls];
   const moveNo = `${Math.floor(m.ply / 2) + 1}${m.color === "w" ? "." : "…"}`;
   return (
-    <div className="card fade-up p-3.5" style={{ borderColor: c.color + "55" }}>
+    <div className="card fade-up p-3.5" style={{ borderColor: flag ? "#f43f5e88" : c.color + "55" }}>
       <div className="flex items-center gap-2.5">
         <ClsBadge cls={m.cls} size={26} />
         <div className="min-w-0">
@@ -172,6 +175,11 @@ function MoveCard({ m, rating, onShowBest }: { m: MoveReview; rating: number; on
         </div>
         <span className="flex-1" />
         <div className="flex flex-wrap justify-end gap-1">
+          {flag && (
+            <Chip color="#f43f5e" title={flag.reasons.join(" · ")}>
+              suspicious · {(flag.score * 100).toFixed(0)}
+            </Chip>
+          )}
           {m.natural && <Chip color="#a78bfa" title="≥12% of players at this rating make this error">common error</Chip>}
           {m.lapse && <Chip color="#fb923c" title="<3% of players at this rating would play this">lapse</Chip>}
           {m.rareFind && <Chip color="#2dd4bf" title="Engine-best, but <10% of humans find it">hard find</Chip>}
@@ -315,11 +323,11 @@ function HumanLens({
           {status === "downloading" || status === "loading" ? (
             <div>
               <ProgressBar value={progress} color="#a78bfa" />
-              <p className="mt-1.5 text-[11px] text-ink-300">{status === "downloading" ? `Downloading 45 MB model… ${(progress * 100).toFixed(0)}%` : "Starting neural runtime…"}</p>
+              <p className="mt-1.5 text-[11px] text-ink-300">{status === "downloading" ? `Downloading ${maia.spec.sizeMB} MB model… ${(progress * 100).toFixed(0)}%` : "Starting neural runtime…"}</p>
             </div>
           ) : (
             <Button variant="human" onClick={onLoad}>
-              <Icon name="download" /> {status === "error" ? "Retry" : "Load Maia-3 (45 MB, cached)"}
+              <Icon name="download" /> {status === "error" ? "Retry" : `Load ${maia.spec.label} (${maia.spec.sizeMB} MB, cached)`}
             </Button>
           )}
         </div>
@@ -407,7 +415,7 @@ function HumanLens({
   );
 }
 
-function MoveList({ game, review, ply, onSelect }: { game: ParsedGame; review: Review | null; ply: number; onSelect: (p: number) => void }) {
+function MoveList({ game, review, ply, onSelect, flags }: { game: ParsedGame; review: Review | null; ply: number; onSelect: (p: number) => void; flags?: Map<number, MoveFlag> }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     ref.current?.scrollIntoView({ block: "nearest" });
@@ -419,10 +427,12 @@ function MoveList({ game, review, ply, onSelect }: { game: ParsedGame; review: R
     if (!mv) return <div />;
     const r = review?.moves[i];
     const active = ply === i + 1;
+    const flag = flags?.get(i);
     return (
       <button ref={active ? ref : undefined} onClick={() => onSelect(i + 1)} className={cn("flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-left transition", active ? "bg-engine/20 ring-1 ring-engine/50" : "hover:bg-ink-600")}>
         <span className="mono text-[13px] font-medium">{mv.san}</span>
         {r && r.cls !== "good" && r.cls !== "excellent" && <ClsBadge cls={r.cls} size={14} />}
+        {flag && <span title={`Suspicious: ${flag.reasons.join(" · ")}`} className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />}
         <span className="flex-1" />
         {r?.timeSpent !== undefined && <span className="mono text-[10px] text-ink-300">{r.timeSpent < 10 ? r.timeSpent.toFixed(1) : Math.round(r.timeSpent)}s</span>}
       </button>
@@ -494,7 +504,24 @@ export function ReviewView({ lab }: { lab?: boolean }) {
   const stm = curFen.split(" ")[1] === "b" ? "b" : "w";
   const selfElo = lab ? labElo : stm === "w" ? (game?.meta.white.rating ?? 1500) : (game?.meta.black.rating ?? 1500);
   const oppoElo = lab ? labElo : stm === "w" ? (game?.meta.black.rating ?? 1500) : (game?.meta.white.rating ?? 1500);
-  const preds = useHuman(curFen, selfElo, oppoElo, true);
+
+  const fairs = useMemo<{ w: FairPlay; b: FairPlay } | null>(() => {
+    if (!review || !meta) return null;
+    const { base } = parseTimeControl(meta.timeControl);
+    const useTime = base >= 180;
+    const hasMaia = !!analysis?.maia;
+    return {
+      w: fairPlayFor(review.moves, "w", { rating: meta.white.rating, hasMaia, useTime }),
+      b: fairPlayFor(review.moves, "b", { rating: meta.black.rating, hasMaia, useTime }),
+    };
+  }, [review, meta, analysis]);
+  const flagByPly = useMemo(() => {
+    const map = new Map<number, MoveFlag>();
+    if (fairs) for (const f of [...fairs.w.flags, ...fairs.b.flags]) map.set(f.ply, f);
+    return map;
+  }, [fairs]);
+  const hist = useMemo(() => (lab || branch || !game ? [curFen] : game.fens.slice(Math.max(0, ply - 7), ply + 1)), [lab, branch, game, ply, curFen]);
+  const preds = useHuman(curFen, selfElo, oppoElo, true, hist);
 
   // evaluation shown on the bar
   const evalNow = useMemo(() => {
@@ -801,7 +828,14 @@ export function ReviewView({ lab }: { lab?: boolean }) {
 
         {tab === "analysis" && (
           <div className="flex flex-col gap-3">
-            {moveReview && <MoveCard m={moveReview} rating={(moveReview.color === "w" ? game.meta.white.rating : game.meta.black.rating) || 1500} onShowBest={() => moveReview.best && playUcis([moveReview.best.uci], 1)} />}
+            {moveReview && (
+              <MoveCard
+                m={moveReview}
+                rating={(moveReview.color === "w" ? game.meta.white.rating : game.meta.black.rating) || 1500}
+                flag={flagByPly.get(moveReview.ply)}
+                onShowBest={() => moveReview.best && playUcis([moveReview.best.uci], 1)}
+              />
+            )}
             {batchBusy && !thisRunning && !stored && (
               <div className="rounded-lg border border-ink-500/30 bg-ink-800/60 p-2.5 text-xs text-ink-200">Engine is busy with a batch analysis — live search resumes afterwards.</div>
             )}
@@ -830,7 +864,7 @@ export function ReviewView({ lab }: { lab?: boolean }) {
             />
           </div>
         )}
-        {tab === "moves" && <MoveList game={game} review={review} ply={branch ? -1 : ply} onSelect={(p) => { setBranch(null); setPly(p); }} />}
+        {tab === "moves" && <MoveList game={game} review={review} ply={branch ? -1 : ply} flags={flagByPly} onSelect={(p) => { setBranch(null); setPly(p); }} />}
         {tab === "report" && review && (
           <ReportPanel game={game} review={review} analysis={analysis!} defaultColor={myColor ?? "w"} onSeek={(p) => { setBranch(null); setPly(p); setTab("analysis"); }} />
         )}

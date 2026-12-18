@@ -75,11 +75,13 @@ export function Home() {
       </div>
 
       <div className="mt-16 grid gap-4 md:grid-cols-3">
-        <Feature icon="cpu" color="#2dd4bf" title="Engine truth · Stockfish 17/19">
-          Pick a lite or full NNUE build, 1–5 principal variations, depth up to 20. Win-probability based grading, brilliancy &amp; great-move detection, tactical error taxonomy.
+        <Feature icon="cpu" color="#2dd4bf" title="Engine truth · Stockfish 17/18/19">
+          Six lite and full NNUE builds, win-probability based grading, brilliancy &amp; great-move detection, tactical error taxonomy — plus a quick Elo scan
+          that estimates your strength from a shallow pass over recent games.
         </Feature>
         <Feature icon="user" color="#a78bfa" title="Human model · Maia-3">
-          Predicts what a player of <i>your</i> rating plays. Surfaces natural mistakes vs. out-of-character lapses, hard-to-find moves, position difficulty and traps.
+          Predicts what a player of <i>your</i> rating plays — in a standard or a fast 5M variant. Surfaces natural mistakes vs. out-of-character lapses,
+          hard-to-find moves, position difficulty, traps, and flags moves that don't look human.
         </Feature>
         <Feature icon="layers" color="#fbbf24" title="Fusion · your fingerprint">
           Find which rating your habits resemble, benchmark yourself against humans at your level, and aggregate phases, openings, time trouble and leaks across all games.

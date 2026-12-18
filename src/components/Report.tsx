@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { type GameAnalysis, type MoveClass, type PlayerSummary, type Review } from "@/lib/analysis";
-import type { ParsedGame } from "@/lib/games";
+import { parseTimeControl, type ParsedGame } from "@/lib/games";
+import { fairPlayFor, LEVEL_META } from "@/lib/fairplay";
+import { expectedErrRate } from "@/lib/calib";
 import { gameInsights, keyMoments, KIND_LABEL, type Insight } from "@/lib/insights";
 import { cn } from "@/utils/cn";
 import { BarRow, Fingerprint, Ring, TimeBars } from "./charts";
@@ -44,6 +46,15 @@ export function ReportPanel({ game, review, analysis, defaultColor, onSeek }: { 
   const me: PlayerSummary = color === "w" ? review.w : review.b;
   const insights = useMemo(() => gameInsights(game, review, color), [game, review, color]);
   const moments = useMemo(() => keyMoments(review, undefined, 8), [review]);
+  const fair = useMemo(() => {
+    const { base } = parseTimeControl(game.meta.timeControl);
+    return fairPlayFor(review.moves, color, {
+      rating: color === "w" ? game.meta.white.rating : game.meta.black.rating,
+      hasMaia: !!analysis.maia,
+      useTime: base >= 180,
+    });
+  }, [game, review, color, analysis]);
+  const fairMeta = LEVEL_META[fair.level];
   const meta = game.meta;
   const rowMax = Math.max(1, ...ORDER.map((c) => Math.max(review.w.counts[c], review.b.counts[c])));
 
@@ -103,6 +114,43 @@ export function ReportPanel({ game, review, analysis, defaultColor, onSeek }: { 
           ))}
           {!insights.length && <p className="text-xs text-ink-300">Not enough moves for insights.</p>}
         </div>
+      </div>
+
+      {/* fair play */}
+      <div className="card p-3" style={{ borderColor: fairMeta.color + "44" }}>
+        <SectionTitle
+          icon="alert"
+          right={
+            <Chip color={fairMeta.color}>
+              {fairMeta.label} · {(fair.score * 100).toFixed(0)}
+            </Chip>
+          }
+        >
+          Fair-play check
+        </SectionTitle>
+        <div className="grid grid-cols-3 gap-2">
+          <Stat label="Critical found" value={`${fair.stats.criticalPerfect}/${fair.stats.critical}`} sub="engine-best when it mattered" />
+          <Stat label="Flagged moves" value={String(fair.flags.length)} sub="non-human looking" color={fair.flags.length ? "#f43f5e" : undefined} />
+          <Stat label="Serious errors" value={`${(fair.stats.errRate * 100).toFixed(1)}%`} sub={`expected ~${(expectedErrRate(fair.rating) * 100).toFixed(1)}% at ${fair.rating}`} />
+        </div>
+        {fair.flags.length > 0 ? (
+          <div className="mt-2 space-y-1">
+            {fair.flags.slice(0, 5).map((f) => (
+              <button key={f.ply} onClick={() => onSeek(f.ply + 1)} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg bg-ink-850/60 px-2.5 py-2 text-left hover:bg-ink-700/70">
+                <span className="mono w-16 text-[13px] font-semibold">{Math.floor(f.ply / 2) + 1}{f.color === "w" ? "." : "…"} {f.san}</span>
+                <span className="min-w-0 flex-1 truncate text-xs text-ink-200">{f.reasons.join(" · ")}</span>
+                <span className="mono text-[11px] text-rose-300">{(f.score * 100).toFixed(0)}</span>
+              </button>
+            ))}
+            {fair.flags.length > 5 && <p className="px-1 text-[11px] text-ink-400">+{fair.flags.length - 5} more flagged in this game.</p>}
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-ink-300">{fairMeta.desc}</p>
+        )}
+        <p className="mt-2 text-[11px] leading-relaxed text-ink-300">
+          Heuristic, not a verdict: engine-perfect play in critical positions, instant answers, and moves almost no one at this rating plays. Look for
+          patterns across many games rather than single moments.
+        </p>
       </div>
 
       {/* key moments */}
