@@ -24,6 +24,15 @@ const DB_NAME = "prism-chess";
 const ANALYSES = "analyses";
 const STUDIES = "studies";
 
+/**
+ * Storage key for a cached analysis. Includes the owning account so the same
+ * game can be analyzed under two different accounts without clobbering each
+ * other's review. (Legacy records are keyed by the bare game id.)
+ */
+export function analysisKey(username: string, gameId: string): string {
+  return `${username.toLowerCase()}:${gameId}`;
+}
+
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") return reject(new Error("IndexedDB unavailable"));
@@ -40,9 +49,29 @@ function open(): Promise<IDBDatabase> {
         store.createIndex("createdAt", "createdAt");
       }
     };
+    // Never leave the caller hanging: another tab holding an old version can block the upgrade.
+    req.onblocked = () => reject(new Error("IndexedDB is blocked by another open tab"));
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
+
+/**
+ * Collapse legacy (game-id keyed) and current (username:keyed) records of the
+ * same game under one account, preferring the current layout.
+ */
+function dedupeRecords(records: StoredAnalysis[]): StoredAnalysis[] {
+  const bySlot = new Map<string, StoredAnalysis>();
+  for (const r of records) {
+    if (!r?.analysis || !r.meta) continue;
+    const gameId = r.analysis.id || r.id;
+    const key = `${r.username}|${gameId}`;
+    const prev = bySlot.get(key);
+    const isComposite = r.id.includes(":");
+    const prevIsComposite = prev ? prev.id.includes(":") : false;
+    if (!prev || (isComposite && !prevIsComposite)) bySlot.set(key, r);
+  }
+  return [...bySlot.values()];
 }
 
 export async function saveAnalysis(rec: StoredAnalysis): Promise<void> {
@@ -60,7 +89,8 @@ export async function saveAnalysis(rec: StoredAnalysis): Promise<void> {
   }
 }
 
-export async function loadAnalyses(username: string): Promise<StoredAnalysis[]> {
+/** Every stored record for an account, without collapsing legacy duplicates. */
+async function loadAnalysesRaw(username: string): Promise<StoredAnalysis[]> {
   try {
     const db = await open();
     const res = await new Promise<StoredAnalysis[]>((resolve, reject) => {
@@ -76,16 +106,32 @@ export async function loadAnalyses(username: string): Promise<StoredAnalysis[]> 
   }
 }
 
-export async function loadAllAnalyses(): Promise<StoredAnalysis[]> {
+export async function loadAnalyses(username: string): Promise<StoredAnalysis[]> {
   try {
     const db = await open();
     const res = await new Promise<StoredAnalysis[]>((resolve, reject) => {
-      const req = db.transaction(ANALYSES, "readonly").objectStore(ANALYSES).getAll();
+      const tx = db.transaction(ANALYSES, "readonly");
+      const req = tx.objectStore(ANALYSES).index("username").getAll(username.toLowerCase());
       req.onsuccess = () => resolve(req.result as StoredAnalysis[]);
       req.onerror = () => reject(req.error);
     });
     db.close();
-    return res.sort((a, b) => b.analysis.createdAt - a.analysis.createdAt);
+    return dedupeRecords(res);
+  } catch {
+    return [];
+  }
+}
+
+export async function loadAllAnalyses(): Promise<StoredAnalysis[]> {
+  try {
+    const db = await open();
+    const res = await new Promise<StoredAnalysis[]>((resolve, reject) => {
+    const req = db.transaction(ANALYSES, "readonly").objectStore(ANALYSES).getAll();
+    req.onsuccess = () => resolve(req.result as StoredAnalysis[]);
+    req.onerror = () => reject(req.error);
+  });
+    db.close();
+    return dedupeRecords(res).sort((a, b) => b.analysis.createdAt - a.analysis.createdAt);
   } catch {
     return [];
   }
@@ -107,7 +153,7 @@ export async function deleteAnalysis(id: string): Promise<void> {
 }
 
 export async function deleteAnalyses(username: string): Promise<void> {
-  const recs = await loadAnalyses(username);
+  const recs = await loadAnalysesRaw(username);
   try {
     const db = await open();
     await new Promise<void>((resolve, reject) => {

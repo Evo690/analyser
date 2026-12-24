@@ -3,7 +3,7 @@ import { ENGINE_SPECS, UciEngine } from "./stockfish";
 import { DEFAULT_MAIA_MODEL, MAIA_MODELS, maia, type MaiaStatus } from "./maia";
 import { fetchArchives, fetchMonth, fetchProfile, fetchStats, metaFromPgn, parseGame, type GameMeta, type Profile, type Stats } from "./games";
 import { analysisSig, analyzeGame, PRESETS, type AnalysisSettings, type GameAnalysis } from "./analysis";
-import { deleteAnalyses, deleteAnalysis as deleteStoredAnalysis, deleteStudy as deleteStoredStudy, loadAllAnalyses, loadAnalyses, loadStudies, saveAnalysis, saveStudy as persistStudy, type StudyEntry, type StoredAnalysis } from "./db";
+import { analysisKey, deleteAnalyses, deleteAnalysis as deleteStoredAnalysis, deleteStudy as deleteStoredStudy, loadAllAnalyses, loadAnalyses, loadStudies, saveAnalysis, saveStudy as persistStudy, type StudyEntry, type StoredAnalysis } from "./db";
 
 export type View = "home" | "games" | "review" | "profile" | "lab" | "library";
 
@@ -137,8 +137,9 @@ export const useApp = create<AppState>((set, get) => ({
       const analyses: Record<string, GameAnalysis> = {};
       const metaById: Record<string, GameMeta> = {};
       for (const r of stored) {
-        analyses[r.id] = r.analysis;
-        metaById[r.id] = r.meta;
+        const gameId = r.analysis.id; // GameAnalysis.id is the chess.com game id, regardless of storage key
+        analyses[gameId] = r.analysis;
+        metaById[gameId] = r.meta;
       }
       pushRecent(profile.username.toLowerCase());
       set({
@@ -206,12 +207,14 @@ export const useApp = create<AppState>((set, get) => ({
     await deleteStoredStudy(id);
     set((s) => ({ studies: s.studies.filter((x) => x.id !== id) }));
   },
-  removeStoredAnalysis: async (id) => {
-    await deleteStoredAnalysis(id);
+  removeStoredAnalysis: async (key) => {
+    await deleteStoredAnalysis(key);
     set((s) => {
+      const rec = s.libraryAnalyses.find((r) => r.id === key);
       const analyses = { ...s.analyses };
-      delete analyses[id];
-      return { analyses, libraryAnalyses: s.libraryAnalyses.filter((x) => x.id !== id) };
+      const gameId = rec?.analysis.id;
+      if (gameId) delete analyses[gameId];
+      return { analyses, libraryAnalyses: s.libraryAnalyses.filter((r) => r.id !== key) };
     });
   },
   openStudy: async (study) => {
@@ -222,7 +225,7 @@ export const useApp = create<AppState>((set, get) => ({
           const stored = await loadAnalyses(study.username);
           const analyses: Record<string, GameAnalysis> = {};
           const metaById: Record<string, GameMeta> = {};
-          for (const r of stored) { analyses[r.id] = r.analysis; metaById[r.id] = r.meta; }
+          for (const r of stored) { analyses[r.analysis.id] = r.analysis; metaById[r.analysis.id] = r.meta; }
           set({ username: study.username, profile: null, stats: {}, analyses, metaById, games: [study.meta], archives: [], monthsLoaded: 0 });
         }
       }
@@ -333,7 +336,7 @@ export const useApp = create<AppState>((set, get) => ({
         q({ index: i, progress: 0, label: `${meta.white.username} vs ${meta.black.username}` });
         try {
           const a = await analyzeGame(parsed, settings, { engine, preset, useMaia }, (done, total) => q({ progress: done / total }), signal);
-          const record = { id, username: get().username, meta, analysis: a };
+          const record = { id: analysisKey(get().username, id), username: get().username, meta, analysis: a };
           set((s) => ({ analyses: { ...s.analyses, [id]: a }, libraryAnalyses: [record, ...s.libraryAnalyses.filter((x) => x.id !== id)] }));
           void saveAnalysis(record);
         } catch (e) {

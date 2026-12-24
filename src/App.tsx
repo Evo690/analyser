@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useApp, type View } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import { maia } from "@/lib/maia";
 import { cn } from "@/utils/cn";
 import { Home } from "@/components/Home";
@@ -24,7 +25,23 @@ function StatusDot({ state }: { state: "idle" | "loading" | "ready" | "error" })
 }
 
 export default function App() {
-  const { view, setView, username, loadUser, selectedId, setSettingsOpen, engineStates, settings, maiaStatus, queue, analyses } = useApp();
+  // Selective subscription: without it every store tick (e.g. analysis progress)
+  // re-renders the whole shell.
+  const { view, setView, username, loadUser, selectedId, setSettingsOpen, engineStates, settings, maiaStatus, queue, analyses } = useApp(
+    useShallow((s) => ({
+      view: s.view,
+      setView: s.setView,
+      username: s.username,
+      loadUser: s.loadUser,
+      selectedId: s.selectedId,
+      setSettingsOpen: s.setSettingsOpen,
+      engineStates: s.engineStates,
+      settings: s.settings,
+      maiaStatus: s.maiaStatus,
+      queue: s.queue,
+      analyses: s.analyses,
+    })),
+  );
   const [q, setQ] = useState("");
 
   useEffect(() => {

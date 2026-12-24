@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useApp } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import { aggregate, collect, KIND_LABEL } from "@/lib/insights";
 import type { ErrorKind } from "@/lib/analysis";
 import { BarRow, Fingerprint, Radar, Ring, TrendChart } from "./charts";
@@ -17,7 +18,16 @@ function Stat({ label, value, sub, color }: { label: string; value: string; sub?
 }
 
 export function ProfileView() {
-  const { analyses, metaById, username, selectGame, setView, queue } = useApp();
+  const { analyses, metaById, username, selectGame, setView, queue } = useApp(
+    useShallow((s) => ({
+      analyses: s.analyses,
+      metaById: s.metaById,
+      username: s.username,
+      selectGame: s.selectGame,
+      setView: s.setView,
+      queue: s.queue,
+    })),
+  );
   const items = useMemo(() => {
     const out = [];
     for (const a of Object.values(analyses)) {

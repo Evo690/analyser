@@ -17,6 +17,9 @@ export interface EngineSpec {
 const U17 = "https://unpkg.com/stockfish@17.1.0/src/";
 const U19 = "https://unpkg.com/stockfish@19.0.2/bin/";
 
+/** Abort a download if no bytes arrive within this window (CDN stall / dropped connection). */
+const DOWNLOAD_STALL_MS = 45_000;
+
 export const ENGINE_SPECS: EngineSpec[] = [
   {
     id: "sf17-lite",
@@ -97,39 +100,68 @@ export function scoreToWp(cp: number | null, mate: number | null): number {
 }
 
 async function fetchWithProgress(url: string, onProgress: (loaded: number) => void): Promise<ArrayBuffer> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to download ${url} (${res.status})`);
-  if (!res.body) {
-    const buf = await res.arrayBuffer();
-    onProgress(buf.byteLength);
-    return buf;
+  const ctrl = new AbortController();
+  let stall: ReturnType<typeof setTimeout> | undefined;
+  const kick = () => {
+    if (stall) clearTimeout(stall);
+    stall = setTimeout(() => ctrl.abort(), DOWNLOAD_STALL_MS);
+  };
+  const cleanup = () => {
+    if (stall) clearTimeout(stall);
+  };
+  kick();
+  const fail = (cause?: string) => new Error(`Download failed or stalled: ${url}${cause ? ` (${cause})` : ""}`);
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: ctrl.signal });
+  } catch (e) {
+    cleanup();
+    throw fail(e instanceof Error ? e.message : undefined);
   }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    loaded += value.length;
-    onProgress(loaded);
+  if (!res.ok) {
+    cleanup();
+    throw new Error(`Failed to download ${url} (${res.status})`);
   }
-  const out = new Uint8Array(loaded);
-  let pos = 0;
-  for (const c of chunks) {
-    out.set(c, pos);
-    pos += c.length;
+  try {
+    if (!res.body) {
+      const buf = await res.arrayBuffer();
+      onProgress(buf.byteLength);
+      return buf;
+    }
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loaded = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      kick();
+      chunks.push(value);
+      loaded += value.length;
+      onProgress(loaded);
+    }
+    const out = new Uint8Array(loaded);
+    let pos = 0;
+    for (const c of chunks) {
+      out.set(c, pos);
+      pos += c.length;
+    }
+    return out.buffer;
+  } catch (e) {
+    throw fail(e instanceof Error ? e.message : undefined);
+  } finally {
+    cleanup();
   }
-  return out.buffer;
 }
 
 export class UciEngine {
   readonly spec: EngineSpec;
   private worker: Worker;
   private listeners = new Set<(line: string) => void>();
+  /** Rejectors for every pending handshake/search; all fire if the worker crashes. */
+  private crashListeners = new Set<(err: Error) => void>();
   private chain: Promise<unknown> = Promise.resolve();
   private stopCurrent: (() => void) | null = null;
-  private epoch = 0;
+  private dead = false;
   private blobUrls: string[] = [];
   lastNps = 0;
 
@@ -145,16 +177,30 @@ export class UciEngine {
         if (l) this.listeners.forEach((fn) => fn(l));
       }
     };
+    worker.onerror = (e) => {
+      console.error("Stockfish worker error", e);
+      // Without this, a crashed worker (e.g. OOM) leaves searches pending forever.
+      this.markDead(new Error(`${spec.name} worker crashed${e?.message ? `: ${e.message}` : ""}`));
+    };
+  }
+
+  private markDead(err: Error) {
+    if (this.dead) return;
+    this.dead = true;
+    this.stopCurrent = null;
+    const pending = [...this.crashListeners];
+    this.crashListeners.clear();
+    pending.forEach((fn) => fn(err));
   }
 
   static async load(spec: EngineSpec, onProgress: (frac: number, label: string) => void): Promise<UciEngine> {
     const total = spec.sizeMB * 1024 * 1024;
     onProgress(0.01, "Downloading engine script");
-    const jsText = await (await fetch(spec.js)).text();
+    const jsText = await (await fetch(spec.js, { signal: AbortSignal.timeout(60_000) })).text();
     if (!jsText || jsText.length < 1000) throw new Error("Engine script download failed");
     const blobUrls: string[] = [];
     let hashWasm = spec.wasm;
-    let loaded = jsText.length;
+    const loaded = jsText.length;
 
     if (spec.parts) {
       // Multi-part wasm: the engine assembles it itself. Pre-warm the HTTP cache with progress.
@@ -180,8 +226,13 @@ export class UciEngine {
     blobUrls.push(jsUrl);
     const worker = new Worker(`${jsUrl}#${encodeURIComponent(hashWasm)}`);
     const engine = new UciEngine(spec, worker, blobUrls);
-    worker.onerror = (e) => console.error("Stockfish worker error", e);
-    await engine.handshake();
+    try {
+      await engine.handshake();
+    } catch (e) {
+      worker.terminate();
+      blobUrls.forEach((u) => URL.revokeObjectURL(u));
+      throw e;
+    }
     onProgress(1, "Ready");
     return engine;
   }
@@ -192,18 +243,26 @@ export class UciEngine {
 
   private waitFor(pred: (l: string) => boolean, timeoutMs: number): Promise<string> {
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => {
+      const fail = (err: Error) => {
+        cleanup();
+        reject(err);
+      };
+      const cleanup = () => {
+        clearTimeout(t);
         this.listeners.delete(fn);
-        reject(new Error("Engine timed out"));
-      }, timeoutMs);
+        this.crashListeners.delete(onCrash);
+      };
+      const t = setTimeout(() => fail(new Error("Engine timed out")), timeoutMs);
       const fn = (l: string) => {
         if (pred(l)) {
-          clearTimeout(t);
-          this.listeners.delete(fn);
+          cleanup();
           resolve(l);
         }
       };
+      const onCrash = (err: Error) => fail(err);
       this.listeners.add(fn);
+      this.crashListeners.add(onCrash);
+      if (this.dead) fail(new Error("Engine is no longer running"));
     });
   }
 
@@ -220,11 +279,11 @@ export class UciEngine {
 
   /** Abort whatever is currently searching (queued jobs still run). */
   cancel() {
-    this.epoch++;
     this.stopCurrent?.();
   }
 
   analyze(fen: string, opts: SearchOptions = {}): Promise<SearchResult> {
+    if (this.dead) return Promise.reject(new Error(`${this.spec.name} has stopped working — reload the page or pick another engine`));
     const run = () => this.runSearch(fen, opts);
     const p = this.chain.then(run, run);
     this.chain = p.catch(() => undefined);
@@ -232,25 +291,27 @@ export class UciEngine {
   }
 
   private runSearch(fen: string, o: SearchOptions): Promise<SearchResult> {
-    return new Promise((resolve) => {
-      if (o.signal?.aborted) return resolve({ lines: [], aborted: true, depth: 0 });
-      const stm = fen.split(" ")[1] === "b" ? "b" : "w";
-      void stm;
+    return new Promise((resolve, reject) => {
+      if (this.dead) {
+        reject(new Error("Engine is no longer running"));
+        return;
+      }
       const best = new Map<number, EngineLine>();
       let aborted = false;
       let maxDepth = 0;
       let lastEmit = 0;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const myEpoch = this.epoch;
 
       const sorted = () => [...best.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
 
-      const finish = () => {
+      const finish = (err?: Error) => {
         if (timer) clearTimeout(timer);
         this.listeners.delete(handler);
+        this.crashListeners.delete(onCrash);
         this.stopCurrent = null;
         o.signal?.removeEventListener("abort", onAbort);
-        resolve({ lines: sorted(), aborted, depth: maxDepth });
+        if (err) reject(err);
+        else resolve({ lines: sorted(), aborted, depth: maxDepth });
       };
 
       const handler = (line: string) => {
@@ -288,13 +349,17 @@ export class UciEngine {
         aborted = true;
         this.send("stop");
       };
+      const onCrash = (err: Error) => {
+        aborted = true;
+        finish(err);
+      };
       this.listeners.add(handler);
+      this.crashListeners.add(onCrash);
       this.stopCurrent = () => {
         aborted = true;
         this.send("stop");
       };
       o.signal?.addEventListener("abort", onAbort);
-      void myEpoch;
 
       this.send(`setoption name MultiPV value ${o.multipv ?? 1}`);
       this.send(`position fen ${fen}`);
@@ -308,11 +373,13 @@ export class UciEngine {
 
   dispose() {
     try {
-      this.cancel();
+      this.stopCurrent?.();
       this.send("quit");
     } catch {
       /* ignore */
     }
+    // Make sure nothing is left awaiting a bestmove that will never arrive.
+    this.markDead(new Error("Engine disposed"));
     this.worker.terminate();
     this.blobUrls.forEach((u) => URL.revokeObjectURL(u));
   }

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { recentUsers, useApp } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import { Button, Icon, Spinner } from "./ui";
 
 function Feature({ icon, color, title, children }: { icon: string; color: string; title: string; children: React.ReactNode }) {
@@ -15,7 +16,9 @@ function Feature({ icon, color, title, children }: { icon: string; color: string
 }
 
 export function Home() {
-  const { loadUser, loadingUser, userError, setView } = useApp();
+  const { loadUser, loadingUser, userError, setView } = useApp(
+    useShallow((s) => ({ loadUser: s.loadUser, loadingUser: s.loadingUser, userError: s.userError, setView: s.setView })),
+  );
   const [name, setName] = useState("");
   const recents = recentUsers();
   const go = (n: string) => n.trim() && loadUser(n);

@@ -200,7 +200,13 @@ export function parseGame(meta: GameMeta): ParsedGame | null {
 
 export function parsePgnText(pgn: string, meta: GameMeta, startFen: string): ParsedGame | null {
   const body = pgn.replace(/^\s*\[[^\]]*\]\s*$/gm, "").trim();
-  const chess = new Chess(startFen);
+  let chess: Chess;
+  try {
+    chess = new Chess(startFen);
+  } catch {
+    // e.g. a pasted PGN with a malformed [FEN] tag — report failure instead of crashing the app.
+    return null;
+  }
   const moves: ParsedMove[] = [];
   const fens = [chess.fen()];
   const re = /\{([^}]*)\}|\$\d+|\d+\.(?:\.\.)?|\(|\)|(1-0|0-1|1\/2-1\/2|\*)|([^\s{}()]+)/g;
@@ -270,19 +276,42 @@ export function prettyTermination(meta: GameMeta): string {
   return map[r] ?? r;
 }
 
+/** Classify a time control the way chess.com does (base + 40×increment, in seconds). */
+function timeClassFor(tc: string): TimeClass {
+  if (tc.includes("/")) return "daily"; // multi-session ("1/259200") = daily
+  const { base, inc } = parseTimeControl(tc);
+  if (!base) return "rapid"; // unknown / no clock
+  const est = base + 40 * inc;
+  if (est < 180) return "bullet";
+  if (est < 480) return "blitz";
+  if (est < 1500) return "rapid";
+  return "daily";
+}
+
+function endTimeFromPgn(pgn: string): number {
+  const d = tag(pgn, "UTCDate");
+  const t = tag(pgn, "UTCTime");
+  if (d && t) {
+    const ms = new Date(`${d.replace(/\./g, "-")}T${t}Z`).getTime();
+    if (Number.isFinite(ms)) return Math.floor(ms / 1000);
+  }
+  return Date.now() / 1000;
+}
+
 /** Build a minimal GameMeta from raw PGN text pasted by the user. */
 export function metaFromPgn(pgn: string): GameMeta {
   const white = tag(pgn, "White") ?? "White";
   const black = tag(pgn, "Black") ?? "Black";
   const res = (tag(pgn, "Result") as Result) ?? "*";
   const op = openingFromPgn(pgn);
+  const timeControl = tag(pgn, "TimeControl") ?? "-";
   return {
     id: "pgn-" + Math.abs([...pgn].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)).toString(36),
     url: tag(pgn, "Link") ?? "",
     pgn,
-    timeControl: tag(pgn, "TimeControl") ?? "-",
-    timeClass: "rapid",
-    endTime: Date.now() / 1000,
+    timeControl,
+    timeClass: timeClassFor(timeControl),
+    endTime: endTimeFromPgn(pgn),
     rated: false,
     white: { username: white, rating: Number(tag(pgn, "WhiteElo")) || 1500, result: res === "1-0" ? "win" : "" },
     black: { username: black, rating: Number(tag(pgn, "BlackElo")) || 1500, result: res === "0-1" ? "win" : "" },

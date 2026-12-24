@@ -99,7 +99,9 @@ export function ReportPanel({ game, review, analysis, defaultColor, onSeek }: { 
         <SectionTitle icon="sparkle" right={<Chip>{me.name}</Chip>}>Coach notes</SectionTitle>
         <div className="space-y-2">
           {insights.map((i) => (
-            <InsightCard key={i.id} i={i} onClick={i.ply !== undefined ? () => onSeek(i.ply! + 1) : undefined} />
+            // Seek to the position *before* the flagged move (insight ply is the move index),
+            // so the board shows the position where the better move had to be found.
+            <InsightCard key={i.id} i={i} onClick={i.ply !== undefined ? () => onSeek(i.ply!) : undefined} />
           ))}
           {!insights.length && <p className="text-xs text-ink-300">Not enough moves for insights.</p>}
         </div>

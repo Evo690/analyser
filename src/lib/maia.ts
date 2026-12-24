@@ -3,7 +3,7 @@ import { Chess } from "chess.js";
 import MOVES from "../data/maiaMoves.json";
 
 const ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.0/dist/";
-const CACHE_NAME = "prism-models-v2";
+const CACHE_NAME = "prism-models-v3";
 export const MAIA_MIN_ELO = 600;
 export const MAIA_MAX_ELO = 2600;
 
@@ -13,7 +13,10 @@ export const MAIA_MODELS = [
     name: "Maia-3 5M · Fast",
     sizeMB: 21,
     history: 8,
-    url: "https://raw.githubusercontent.com/ryan-senn/clm-maia3-onnx/main/maia3-5m.onnx",
+    // Pinned to a commit (not a moving branch) so weights can't change silently.
+    url: "https://raw.githubusercontent.com/ryan-senn/clm-maia3-onnx/c1112a20526900d9ffa202875d92a902b811edac/maia3-5m.onnx",
+    // SHA-256 of the pinned file — downloads are rejected on mismatch.
+    expectedSha256: "d37c738e789ee53fa6ce7d21b7c2063a1629fecd68671bf1643fdbac07cbe420",
     note: "Smaller download, eight-position context. Model file is shared under AGPL-3.0.",
   },
   {
@@ -21,7 +24,8 @@ export const MAIA_MODELS = [
     name: "Maia-3 23M · Balanced",
     sizeMB: 46,
     history: 1,
-    url: "https://raw.githubusercontent.com/CSSLab/maia-platform-frontend/main/public/maia3/maia3_simplified.onnx",
+    url: "https://raw.githubusercontent.com/CSSLab/maia-platform-frontend/d9f20de42a669f665d4d9b1c14613b5641847008/public/maia3/maia3_simplified.onnx",
+    expectedSha256: "47172964fecdc8ee8018e15059dc679baef550766bc7adacec227ada1288624b",
     note: "Current Prism model. Stronger predictions; uses the current position only.",
   },
 ] as const;
@@ -29,8 +33,23 @@ export const MAIA_MODELS = [
 export type MaiaModelId = (typeof MAIA_MODELS)[number]["id"];
 export const DEFAULT_MAIA_MODEL: MaiaModelId = "maia3-23m";
 
+/** Abort a download if no bytes arrive within this window. */
+const DOWNLOAD_STALL_MS = 45_000;
+
 const MOVE_INDEX = new Map<string, number>();
 (MOVES as string[]).forEach((m, i) => MOVE_INDEX.set(m, i));
+/** Size of the bundled move vocabulary — must match the model's logits_move dimension. */
+const VOCAB_SIZE = MOVES.length;
+
+async function sha256Hex(buf: ArrayBuffer): Promise<string> {
+  try {
+    if (!globalThis.crypto?.subtle) return "";
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", buf);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return "";
+  }
+}
 
 const PIECES = ["P", "N", "B", "R", "Q", "K", "p", "n", "b", "r", "q", "k"];
 const swapCase = (c: string) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase());
@@ -40,7 +59,8 @@ export function mirrorUci(uci: string) {
   return mirrorSquare(uci.slice(0, 2)) + mirrorSquare(uci.slice(2, 4)) + uci.slice(4);
 }
 
-function mirrorFen(fen: string) {
+/** Mirror a FEN to black's perspective (ranks flipped, colors swapped) — exported for tests. */
+export function mirrorFen(fen: string) {
   const [pos, color, castle, ep, half, full] = fen.split(" ");
   const ranks = pos.split("/").reverse().map((r) => [...r].map((c) => (/[a-zA-Z]/.test(c) ? swapCase(c) : c)).join(""));
   let cr = "";
@@ -118,6 +138,13 @@ class MaiaEngine {
     this.subs.forEach((f) => f());
   }
 
+  private async intact(spec: (typeof MAIA_MODELS)[number], buf: ArrayBuffer): Promise<boolean> {
+    if (buf.byteLength <= 10_000_000) return false;
+    if (!spec.expectedSha256) return true;
+    const hex = await sha256Hex(buf);
+    return !hex || hex === spec.expectedSha256;
+  }
+
   private async fetchModel(modelId: MaiaModelId, generation: number): Promise<ArrayBuffer> {
     const spec = MAIA_MODELS.find((m) => m.id === modelId)!;
     let cache: Cache | null = null;
@@ -130,25 +157,50 @@ class MaiaEngine {
       const hit = await cache.match(spec.url);
       if (hit) {
         const buf = await hit.arrayBuffer();
-        if (buf.byteLength > 10_000_000) return buf;
+        if (await this.intact(spec, buf)) return buf;
+        // Corrupted or partial cache entry — drop it and re-download.
+        try { await cache.delete(spec.url); } catch { /* ignore */ }
       }
     }
-    const res = await fetch(spec.url);
+    const ctrl = new AbortController();
+    let stall: ReturnType<typeof setTimeout> | undefined;
+    const kick = () => {
+      if (stall) clearTimeout(stall);
+      stall = setTimeout(() => ctrl.abort(), DOWNLOAD_STALL_MS);
+    };
+    kick();
+    let res: Response;
+    try {
+      res = await fetch(spec.url, { signal: ctrl.signal });
+    } catch (e) {
+      throw new Error(`Model download failed or stalled (${e instanceof Error && e.message ? e.message : "network error"})`, { cause: e });
+    }
     if (!res.ok || !res.body) throw new Error(`Model download failed (${res.status})`);
     const total = Number(res.headers.get("content-length")) || spec.sizeMB * 1024 * 1024;
     const reader = res.body.getReader();
     const chunks: Uint8Array[] = [];
     let loaded = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      loaded += value.length;
-      if (generation === this.generation) this.set({ status: "downloading", progress: Math.min(0.99, loaded / total) });
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        kick();
+        chunks.push(value);
+        loaded += value.length;
+        if (generation === this.generation) this.set({ status: "downloading", progress: Math.min(0.99, loaded / total) });
+      }
+    } catch (e) {
+      throw new Error(`Model download failed or stalled (${e instanceof Error && e.message ? e.message : "network error"})`, { cause: e });
+    } finally {
+      if (stall) clearTimeout(stall);
     }
     const out = new Uint8Array(loaded);
     let pos = 0;
     for (const c of chunks) { out.set(c, pos); pos += c.length; }
+    if (spec.expectedSha256) {
+      const hex = await sha256Hex(out.buffer);
+      if (hex && hex !== spec.expectedSha256) throw new Error("Downloaded model failed its integrity check — please retry the download.");
+    }
     if (cache) {
       try { await cache.put(spec.url, new Response(out.slice().buffer, { headers: { "content-type": "application/octet-stream" } })); }
       catch { /* browser storage quota — keep running without a cache */ }
@@ -172,6 +224,7 @@ class MaiaEngine {
     this.loadingModelId = modelId;
     this.set({ status: "loading", progress: 0, error: "", statusModelId: modelId });
     const task = (async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       let nextSession: any;
       try {
         const [ort, buf] = await Promise.all([
@@ -260,9 +313,10 @@ class MaiaEngine {
     });
     const lm = out.logits_move.data as Float32Array;
     const lv = out.logits_value.data as Float32Array;
+    if (lm.length < B * VOCAB_SIZE) throw new Error("Maia model output does not match the bundled move vocabulary");
     const res: MaiaPrediction[] = [];
     for (let b = 0; b < B; b++) {
-      const off = b * 4352;
+      const off = b * VOCAB_SIZE;
       let max = -Infinity;
       for (const l of legal) max = Math.max(max, lm[off + l.idx]);
       let sum = 0;

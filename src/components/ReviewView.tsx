@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { useApp } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import { parseGame, prettyTermination, userColor, type GameMeta, type ParsedGame } from "@/lib/games";
 import { buildReview, fmtEval, posEvalWhite, pvToSan, sanFromUci, type MoveReview, type PositionEval, type Review } from "@/lib/analysis";
 import { ENGINE_SPECS, type EngineLine } from "@/lib/stockfish";
-import { maia, type MaiaModelId, type MaiaPrediction } from "@/lib/maia";
+import { MAIA_MODELS, maia, type MaiaModelId, type MaiaPrediction } from "@/lib/maia";
 import { cn } from "@/utils/cn";
 import { Board, type Arrow } from "./Board";
 import { EvalGraph } from "./charts";
@@ -65,14 +66,18 @@ function useLiveEngine(fen: string, enabled: boolean, multipv: number) {
       } catch {
         return;
       }
-      const r = await eng.analyze(fen, {
-        depth: 45,
-        maxMs: 60000,
-        multipv,
-        signal: ac.signal,
-        onInfo: (lines, depth) => !cancelled && setState({ fen, lines, depth, nps: eng.lastNps, done: false }),
-      });
-      if (!cancelled) setState({ fen, lines: r.lines, depth: r.depth, nps: eng.lastNps, done: true });
+      try {
+        const r = await eng.analyze(fen, {
+          depth: 45,
+          maxMs: 60000,
+          multipv,
+          signal: ac.signal,
+          onInfo: (lines, depth) => !cancelled && setState({ fen, lines, depth, nps: eng.lastNps, done: false }),
+        });
+        if (!cancelled) setState({ fen, lines: r.lines, depth: r.depth, nps: eng.lastNps, done: true });
+      } catch {
+        /* engine crashed or was aborted — leave the last known lines on screen */
+      }
     })();
     return () => {
       cancelled = true;
@@ -97,6 +102,8 @@ function useHuman(fen: string, selfElo: number, oppoElo: number, enabled: boolea
     return () => {
       c = true;
     };
+    // historyFens is an array literal rebuilt each render; `key`/`historyKey` capture its content.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fen, selfElo, oppoElo, enabled, status, modelId, historyKey, key]);
   return res?.key === key ? res.preds : null;
 }
@@ -287,6 +294,7 @@ function HumanLens({
   progress,
   labElo,
   setLabElo,
+  modelSizeMB,
 }: {
   fen: string;
   preds: MaiaPrediction[] | null;
@@ -301,6 +309,7 @@ function HumanLens({
   progress: number;
   labElo?: number;
   setLabElo?: (n: number) => void;
+  modelSizeMB: number;
 }) {
   const stm = fen.split(" ")[1] === "b" ? -1 : 1;
   if (status !== "ready") {
@@ -316,11 +325,11 @@ function HumanLens({
           {status === "downloading" || status === "loading" ? (
             <div>
               <ProgressBar value={progress} color="#a78bfa" />
-              <p className="mt-1.5 text-[11px] text-ink-300">{status === "downloading" ? `Downloading 45 MB model… ${(progress * 100).toFixed(0)}%` : "Starting neural runtime…"}</p>
+              <p className="mt-1.5 text-[11px] text-ink-300">{status === "downloading" ? `Downloading ${modelSizeMB} MB model… ${(progress * 100).toFixed(0)}%` : "Starting neural runtime…"}</p>
             </div>
           ) : (
             <Button variant="human" onClick={onLoad}>
-              <Icon name="download" /> {status === "error" ? "Retry" : "Load Maia-3 (45 MB, cached)"}
+              <Icon name="download" /> {status === "error" ? "Retry" : `Load Maia-3 (${modelSizeMB} MB, cached)`}
             </Button>
           )}
         </div>
@@ -447,7 +456,29 @@ function MoveList({ game, review, ply, onSelect }: { game: ParsedGame; review: R
 /* ───────────────────── main view ───────────────────── */
 
 export function ReviewView({ lab }: { lab?: boolean }) {
-  const { selectedId, metaById, analyses, username, settings, queue, analyze, cancelQueue, maiaStatus, maiaProgress, loadMaia, initialPly, selectGame, addPgn, addStudy, labFen, setLabFen, setSettingsOpen, engineStates } = useApp();
+  const { selectedId, metaById, analyses, username, settings, queue, analyze, cancelQueue, maiaStatus, maiaProgress, loadMaia, initialPly, selectGame, addPgn, addStudy, labFen, setLabFen, setSettingsOpen, engineStates } = useApp(
+    useShallow((s) => ({
+      selectedId: s.selectedId,
+      metaById: s.metaById,
+      analyses: s.analyses,
+      username: s.username,
+      settings: s.settings,
+      queue: s.queue,
+      analyze: s.analyze,
+      cancelQueue: s.cancelQueue,
+      maiaStatus: s.maiaStatus,
+      maiaProgress: s.maiaProgress,
+      loadMaia: s.loadMaia,
+      initialPly: s.initialPly,
+      selectGame: s.selectGame,
+      addPgn: s.addPgn,
+      addStudy: s.addStudy,
+      labFen: s.labFen,
+      setLabFen: s.setLabFen,
+      setSettingsOpen: s.setSettingsOpen,
+      engineStates: s.engineStates,
+    })),
+  );
   const meta = !lab && selectedId ? metaById[selectedId] : null;
   const [importText, setImportText] = useState("");
   const [importErr, setImportErr] = useState("");
@@ -485,11 +516,14 @@ export function ReviewView({ lab }: { lab?: boolean }) {
   useEffect(() => { setStudySaved(false); }, [curFen]);
   const stored: PositionEval | null = !branch && analysis ? (analysis.positions[ply] ?? null) : null;
   const batchBusy = queue.running;
-  const liveActive = !batchBusy && (lab || !!branch || liveOn || !stored);
+  // Live search runs only on the Lab, inside a variation, or when explicitly asked —
+  // opening an unanalyzed game no longer silently kicks off a 60-second engine search.
+  const liveActive = !batchBusy && (lab || !!branch || liveOn);
   const mpv = lab || branch || liveOn ? 4 : 3;
   const live = useLiveEngine(curFen, liveActive, mpv);
   const useLiveLines = liveActive && live.lines.length > 0;
-  const lines: EngineLine[] = useLiveLines ? live.lines : (stored?.lines ?? []);
+  const storedLines = useMemo(() => stored?.lines ?? [], [stored]);
+  const lines: EngineLine[] = useLiveLines ? live.lines : storedLines;
   const lineDepth = useLiveLines ? live.depth : (analysis?.depth ?? 0);
 
   const moveReview = !branch && review && ply > 0 ? review.moves[ply - 1] : null;
@@ -516,7 +550,10 @@ export function ReviewView({ lab }: { lab?: boolean }) {
   const go = useCallback(
     (kind: "prev" | "next" | "first" | "last") => {
       if (branch) {
-        if (kind === "prev") (branch.idx <= 1 ? setBranch(null) : setBranch({ ...branch, idx: branch.idx - 1 }));
+        if (kind === "prev") {
+          if (branch.idx <= 1) setBranch(null);
+          else setBranch({ ...branch, idx: branch.idx - 1 });
+        }
         else if (kind === "next") setBranch({ ...branch, idx: Math.min(branch.ucis.length, branch.idx + 1) });
         else if (kind === "first") setBranch(null);
         else setBranch({ ...branch, idx: branch.ucis.length });
@@ -531,6 +568,7 @@ export function ReviewView({ lab }: { lab?: boolean }) {
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (useApp.getState().settingsOpen) return; // let the settings modal keep the keyboard
       if (e.key === "ArrowLeft") go("prev");
       else if (e.key === "ArrowRight") go("next");
       else if (e.key === "ArrowUp") go("first");
@@ -828,10 +866,15 @@ export function ReviewView({ lab }: { lab?: boolean }) {
             {batchBusy && !thisRunning && !stored && (
               <div className="rounded-lg border border-ink-500/30 bg-ink-800/60 p-2.5 text-xs text-ink-200">Engine is busy with a batch analysis — live search resumes afterwards.</div>
             )}
+            {!stored && !liveActive && !batchBusy && (
+              <div className="rounded-lg border border-ink-500/30 bg-ink-800/60 p-2.5 text-xs text-ink-300">
+                No stored engine lines for this position. Run the full-game review, or press <b className="text-ink-100">Live deep</b> for an on-demand search.
+              </div>
+            )}
             <LinesPanel
               fen={curFen}
               lines={lines}
-              source={useLiveLines ? (live.done ? "live · done" : "live") : stored ? "stored" : "waiting"}
+              source={useLiveLines ? (live.done ? "live · done" : "live") : stored ? "stored" : liveActive ? "waiting" : "idle"}
               depth={lineDepth}
               nps={useLiveLines ? live.nps : 0}
               running={liveActive && !live.done && live.lines.length > 0}
@@ -850,6 +893,7 @@ export function ReviewView({ lab }: { lab?: boolean }) {
               onMove={(u) => playUcis([u], 1)}
               labElo={lab ? labElo : undefined}
               setLabElo={lab ? setLabElo : undefined}
+              modelSizeMB={MAIA_MODELS.find((m) => m.id === settings.maiaModelId)?.sizeMB ?? 46}
             />
           </div>
         )}

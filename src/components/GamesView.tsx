@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useApp } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import { analysisSig } from "@/lib/analysis";
 import { prettyTermination, resultFor, userColor, type GameMeta } from "@/lib/games";
 import { collect } from "@/lib/insights";
@@ -9,23 +10,24 @@ import { Button, Chip, Icon, ProgressBar, Spinner, fmtDate } from "./ui";
 import { RecentTools } from "./RecentTools";
 
 function useAccuracyOf(meta: GameMeta) {
-  const { analyses, username } = useApp();
-  const a = analyses[meta.id];
+  const analysis = useApp((s) => s.analyses[meta.id]);
+  const username = useApp((s) => s.username);
   return useMemo(() => {
-    if (!a) return null;
-    const c = collect(meta, a, username);
+    if (!analysis) return null;
+    const c = collect(meta, analysis, username);
     return c ? c.summary.accuracy : null;
-  }, [a, meta, username]);
+  }, [analysis, meta, username]);
 }
 
 function GameRow({ g, selected, onToggle }: { g: GameMeta; selected: boolean; onToggle: () => void }) {
-  const { username, selectGame, analyses } = useApp();
+  const username = useApp((s) => s.username);
+  const selectGame = useApp((s) => s.selectGame);
+  const done = useApp((s) => !!s.analyses[g.id]);
   const color = userColor(g, username) ?? "w";
   const me = color === "w" ? g.white : g.black;
   const opp = color === "w" ? g.black : g.white;
   const res = resultFor(g, color);
   const acc = useAccuracyOf(g);
-  const done = !!analyses[g.id];
   const resColor = res === "win" ? "#4ade80" : res === "loss" ? "#f43f5e" : "#94a3b8";
   return (
     <div className="group flex items-center gap-3 rounded-xl border border-ink-500/30 bg-ink-850/65 px-3.5 py-3 transition-colors hover:border-ink-400/60 hover:bg-ink-800 sm:px-4">
@@ -60,7 +62,26 @@ function GameRow({ g, selected, onToggle }: { g: GameMeta; selected: boolean; on
 const TC = ["bullet", "blitz", "rapid", "daily"] as const;
 
 export function GamesView() {
-  const { profile, stats, games, archives, monthsLoaded, loadingGames, loadMoreMonths, username, queue, analyze, cancelQueue, settings, analyses, setSettingsOpen, setView, engineStates } = useApp();
+  const { profile, stats, games, archives, monthsLoaded, loadingGames, loadMoreMonths, username, queue, analyze, cancelQueue, settings, analyses, setSettingsOpen, setView, engineStates } = useApp(
+    useShallow((s) => ({
+      profile: s.profile,
+      stats: s.stats,
+      games: s.games,
+      archives: s.archives,
+      monthsLoaded: s.monthsLoaded,
+      loadingGames: s.loadingGames,
+      loadMoreMonths: s.loadMoreMonths,
+      username: s.username,
+      queue: s.queue,
+      analyze: s.analyze,
+      cancelQueue: s.cancelQueue,
+      settings: s.settings,
+      analyses: s.analyses,
+      setSettingsOpen: s.setSettingsOpen,
+      setView: s.setView,
+      engineStates: s.engineStates,
+    })),
+  );
   const [tcs, setTcs] = useState<Set<string>>(new Set());
   const [colorF, setColorF] = useState<"all" | "w" | "b">("all");
   const [resF, setResF] = useState<"all" | "win" | "loss" | "draw">("all");

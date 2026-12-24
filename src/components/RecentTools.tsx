@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import { estimatePerformance, type EloEstimate } from "@/lib/elo";
 import { ENGINE_SPECS, type UciEngine } from "@/lib/stockfish";
 import { moveAccuracy } from "@/lib/analysis";
@@ -115,7 +116,18 @@ function FairPlayResult({ result, onOpen }: { result: ScanResult; onOpen: (id: s
 }
 
 export function RecentTools() {
-  const { games, username, settings, loadEngine, loadMoreMonths, queue, maiaStatus, selectGame } = useApp();
+  const { games, username, settings, loadEngine, loadMoreMonths, queue, maiaStatus, selectGame } = useApp(
+    useShallow((s) => ({
+      games: s.games,
+      username: s.username,
+      settings: s.settings,
+      loadEngine: s.loadEngine,
+      loadMoreMonths: s.loadMoreMonths,
+      queue: s.queue,
+      maiaStatus: s.maiaStatus,
+      selectGame: s.selectGame,
+    })),
+  );
   const [count, setCount] = useState(5);
   const [engineId, setEngineId] = useState(settings.engineId);
   const [runState, setRunState] = useState<RunState | null>(null);
@@ -141,15 +153,22 @@ export function RecentTools() {
     const startedAt = performance.now();
     const fair = mode === "fair-play";
     const moveLimit = fair ? 16 : 12;
-    let scanSource = recent;
+    let scanSource: GameMeta[];
     setScanError("");
     setRunState({ mode, step: 0, total: count, game: "", stage: "Loading more game archives" });
     try {
       let current = useApp.getState();
       const eligible = (items: GameMeta[]) => items.filter((g) => g.rated && g.result !== "*" && userColor(g, current.username) !== null && !!parseGame(g));
-      while (eligible(current.games).length < count && current.monthsLoaded < current.archives.length && !signal.aborted) {
+      // Guard against spinning forever: loadMoreMonths swallows fetch errors, so
+      // bail out when a pass fails to advance the loaded-months cursor.
+      let iterations = 0;
+      let progressing = true;
+      while (eligible(current.games).length < count && current.monthsLoaded < current.archives.length && !signal.aborted && progressing && iterations < 60) {
+        const before = current.monthsLoaded;
         await loadMoreMonths(2);
         current = useApp.getState();
+        progressing = current.monthsLoaded > before;
+        iterations++;
       }
       if (signal.aborted) return;
       scanSource = eligible(current.games).sort((a, b) => b.endTime - a.endTime).slice(0, count);

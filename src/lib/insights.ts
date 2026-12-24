@@ -147,7 +147,9 @@ export interface Collected {
 const collectCache = new Map<string, Collected | null>();
 
 export function collect(meta: GameMeta, analysis: GameAnalysis, username: string): Collected | null {
-  const key = `${analysis.id}|${analysis.createdAt}|${username}`;
+  // Positions length is part of the identity: a re-parsed game with a different
+  // move count must not hit an entry cached under the same id/createdAt.
+  const key = `${analysis.id}|${analysis.createdAt}|${analysis.positions.length}|${username}`;
   if (collectCache.has(key)) return collectCache.get(key)!;
   let out: Collected | null = null;
   const u = username.toLowerCase();
@@ -157,6 +159,7 @@ export function collect(meta: GameMeta, analysis: GameAnalysis, username: string
     const review = buildReview(parsed, analysis);
     out = { meta, color, summary: color === "w" ? review.w : review.b, opp: color === "w" ? review.b : review.w, moves: review.moves.filter((m) => m.color === color) };
   }
+  if (collectCache.size > 400) collectCache.clear(); // buildReview is expensive; don't grow unbounded across accounts
   collectCache.set(key, out);
   return out;
 }

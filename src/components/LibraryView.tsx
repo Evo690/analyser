@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { recentUsers, useApp } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import type { StudyEntry } from "@/lib/db";
 import { Button, Chip, Icon, Spinner, fmtDate } from "./ui";
 
@@ -16,7 +17,21 @@ export function LibraryView() {
     removeStudy,
     removeStoredAnalysis,
     setView,
-  } = useApp();
+  } = useApp(
+    useShallow((s) => ({
+      username: s.username,
+      libraryAnalyses: s.libraryAnalyses,
+      studies: s.studies,
+      refreshLibrary: s.refreshLibrary,
+      loadUser: s.loadUser,
+      loadingUser: s.loadingUser,
+      userError: s.userError,
+      openStudy: s.openStudy,
+      removeStudy: s.removeStudy,
+      removeStoredAnalysis: s.removeStoredAnalysis,
+      setView: s.setView,
+    })),
+  );
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   useEffect(() => { void refreshLibrary(); }, [refreshLibrary]);
@@ -79,7 +94,7 @@ export function LibraryView() {
           <div className="flex items-center justify-between border-b border-ink-600/50 px-4 py-3.5"><div className="flex items-center gap-2"><Icon name="cpu" size={15} className="text-engine" /><h3 className="text-sm font-semibold">Cached analyses</h3></div><Chip>{visibleAnalyses.length}</Chip></div>
           {visibleAnalyses.length ? <div className="divide-y divide-ink-600/50">{visibleAnalyses.map((r) => <div key={`${r.username}:${r.id}`} className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="truncate text-sm font-medium">{r.meta.white.username} vs {r.meta.black.username}</span><Chip color="#3ecf8e">@{r.username}</Chip></div><div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-ink-300"><span>{r.meta.opening ?? "Game review"}</span><span>·</span><span>{r.analysis.engineName}</span><span>·</span><span>{fmtDate(r.analysis.createdAt / 1000)}</span></div></div>
-            <button onClick={() => openSavedAnalysis(r.id, r.username, r.meta)} className="rounded-lg p-2 text-ink-300 transition hover:bg-ink-700 hover:text-engine" title="Open cached review"><Icon name="target" size={15} /></button>
+            <button onClick={() => openSavedAnalysis(r.analysis.id, r.username, r.meta)} className="rounded-lg p-2 text-ink-300 transition hover:bg-ink-700 hover:text-engine" title="Open cached review"><Icon name="target" size={15} /></button>
             <button onClick={() => void removeStoredAnalysis(r.id)} className="rounded-lg p-2 text-ink-400 transition hover:bg-bad/10 hover:text-bad" title="Delete cached review"><Icon name="trash" size={15} /></button>
           </div>)}</div> : <Empty icon="cpu" text="No cached reviews match. Analyze any loaded account’s games to keep a local copy here." />}
         </section>

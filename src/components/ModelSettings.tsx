@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { useApp } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import { ENGINE_SPECS } from "@/lib/stockfish";
 import { PRESETS } from "@/lib/analysis";
 import { MAIA_MODELS, maia } from "@/lib/maia";
@@ -6,7 +8,31 @@ import { cn } from "@/utils/cn";
 import { Button, Chip, Icon, ProgressBar, Spinner } from "./ui";
 
 export function ModelSettings() {
-  const { settingsOpen, setSettingsOpen, settings, setSettings, engineStates, loadEngine, maiaStatus, maiaProgress, maiaError, loadMaia, clearAnalyses, username, analyses } = useApp();
+  const { settingsOpen, setSettingsOpen, settings, setSettings, engineStates, loadEngine, maiaStatus, maiaProgress, maiaError, loadMaia, clearAnalyses, username, analyses } = useApp(
+    useShallow((s) => ({
+      settingsOpen: s.settingsOpen,
+      setSettingsOpen: s.setSettingsOpen,
+      settings: s.settings,
+      setSettings: s.setSettings,
+      engineStates: s.engineStates,
+      loadEngine: s.loadEngine,
+      maiaStatus: s.maiaStatus,
+      maiaProgress: s.maiaProgress,
+      maiaError: s.maiaError,
+      loadMaia: s.loadMaia,
+      clearAnalyses: s.clearAnalyses,
+      username: s.username,
+      analyses: s.analyses,
+    })),
+  );
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [settingsOpen, setSettingsOpen]);
   if (!settingsOpen) return null;
   const nAnalyses = Object.keys(analyses).length;
   const selectedMaia = MAIA_MODELS.find((m) => m.id === settings.maiaModelId)!;
@@ -21,7 +47,7 @@ export function ModelSettings() {
             <h2 className="text-lg font-bold">Models & depth</h2>
             <p className="text-xs text-ink-300">Everything runs locally in your browser. Weights download once and are cached.</p>
           </div>
-          <button onClick={() => setSettingsOpen(false)} className="cursor-pointer rounded-lg p-2 text-ink-200 hover:bg-ink-600">
+          <button autoFocus onClick={() => setSettingsOpen(false)} className="cursor-pointer rounded-lg p-2 text-ink-200 hover:bg-ink-600" aria-label="Close settings">
             <Icon name="x" size={18} />
           </button>
         </div>
